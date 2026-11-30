@@ -35,31 +35,36 @@ struct Trackpad: View {
     var animateZoom: ((StreamZoom, CFTimeInterval) -> Void)? = nil
     var onPrecisionZoomChange: ((Bool) -> Void)? = nil
     var onFocusPoint: ((CGPoint) -> Void)? = nil
+    /// A drag is held on the Mac (touch and hold, then move): the pad shows it in amber.
+    @State private var armed = false
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
 
     var body: some View {
         ZStack {
             Palette.trackpad
+            if armed { Palette.armedSoft }
             TrackpadView(send: send, setPointer: setPointer, feed: feed, onFingers: onFingers,
                          latched: latched, onModifiersConsumed: onModifiersConsumed,
                          verticalSpan: verticalSpan, pointerSensitivity: pointerSensitivity, sendGesture: sendGesture,
                          precisionHoldZoomEnabled: precisionHoldZoomEnabled, videoSize: videoSize,
                          readZoom: readZoom, writeZoom: writeZoom, animateZoom: animateZoom,
-                         onPrecisionZoomChange: onPrecisionZoomChange, onFocusPoint: onFocusPoint)
+                         onPrecisionZoomChange: onPrecisionZoomChange, onFocusPoint: onFocusPoint,
+                         onDragArmed: { now in if armed != now { armed = now } })
             VStack {
                 Spacer(minLength: 0)
-                Text("Move with one finger · Scroll with two")
+                Text(armed ? "Dragging · lift to drop" : "Move with one finger · Scroll with two")
                     .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(armed ? Palette.armed : Palette.onDeckMuted)
                     .multilineTextAlignment(.center)
             }
-            .padding(18)
+            .padding(16)
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Palette.separator, lineWidth: 1))
+        .overlay(shape.strokeBorder(armed ? Palette.armed : Palette.keyEdge, lineWidth: armed ? 2 : 1))
+        .animation(.easeOut(duration: 0.2), value: armed)
     }
 }
 
@@ -82,6 +87,7 @@ struct TrackpadView: UIViewRepresentable {
     var animateZoom: ((StreamZoom, CFTimeInterval) -> Void)? = nil
     var onPrecisionZoomChange: ((Bool) -> Void)? = nil
     var onFocusPoint: ((CGPoint) -> Void)? = nil
+    var onDragArmed: ((Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> TrackpadSurface {
         let view = TrackpadSurface(frame: .zero)
@@ -109,6 +115,7 @@ struct TrackpadView: UIViewRepresentable {
         uiView.animateZoom = animateZoom
         uiView.onPrecisionZoomChange = onPrecisionZoomChange
         uiView.onFocusPoint = onFocusPoint
+        uiView.onDragArmed = onDragArmed
         // Called from a gesture callback, never from inside a SwiftUI update, so the binding write
         // it performs needs no hop to the next runloop turn.
         uiView.onModifiersConsumed = onModifiersConsumed
@@ -230,7 +237,11 @@ final class TrackpadSurface: UIView, UIGestureRecognizerDelegate {
     /// The coast after a two-finger flick. Shared engine with the direct-touch overlay.
     private let momentum = ScrollMomentum()
     /// True between a long press's start and the finger lifting: the button is down and moves drag.
-    private var dragging = false
+    private var dragging = false {
+        didSet { if dragging != oldValue { onDragArmed?(dragging) } }
+    }
+    /// A drag is held (touch and hold, then move), for the pad's armed appearance. Display only.
+    var onDragArmed: ((Bool) -> Void)?
     /// Modifier bits currently pressed down around a click, so the ups can mirror the downs.
     private var held: KeyModifiers = []
 

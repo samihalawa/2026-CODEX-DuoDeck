@@ -10,6 +10,10 @@ import UIKit
 enum Palette {
     static let trackpad = Color(red: 0.06, green: 0.07, blue: 0.08)
     static let muted = Color.gray
+    static let onDeckMuted = Color.gray
+    static let keyEdge = Color.gray
+    static let armed = Color.orange
+    static let armedSoft = Color.orange.opacity(0.18)
 }
 
 enum HEVCDisplayView {
