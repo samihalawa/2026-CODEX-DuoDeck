@@ -1099,62 +1099,61 @@ struct ConnectScreen: View {
                 set: { if !$0 { cancelPairing() } })
     }
 
+    /// The Duo's inner display is showing two pages or two halves: pairing is a pane in the layout
+    /// there, not a sheet (layouts.md, "Everything else").
+    @State private var panes = false
+    /// The laptop pose: Enter code is the first method (the number pad is under the hand).
+    @State private var laptop = false
+
     var body: some View {
         GeometryReader { geo in
             let posture = DuoPosture.read(geo, duoEnvironment)
-            let layout = ConnectLayout(size: geo.size, fold: posture.info(in: geo.size))
-            NavigationStack {
-                macList
-                    .navigationTitle("Macs")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: unfold) {
-                                Text("Add Mac")
-                            }
-                            .accessibilityHint("Scan or enter a pairing code from your Mac.")
+            let fold = posture.info(in: geo.size)
+            let pose = posture.pose(geo.size)
+            // Open sideways: two pages around the fold; flat, iOS reports none, so around the crease.
+            let pageBand = fold.verticalBand ?? (pose == .flatLandscape ? DuoPosture.standInFold(geo.size) : nil)
+            let halfBand = pageBand == nil ? fold.horizontalBand : nil
+            Group {
+                if let band = pageBand {
+                    HStack(spacing: 0) {
+                        NavigationStack { macList(actions: true, rotated: false) .modifier(MacsBar(title: "Macs", large: true, add: nil)) }
+                            .frame(width: max(0, band.minX))
+                        Color.clear.frame(width: band.width)
+                        trailingPage
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else if let band = halfBand {
+                    if pairingShown.wrappedValue {
+                        pairingPane
+                    } else {
+                        VStack(spacing: 0) {
+                            NavigationStack { macList(actions: false, rotated: false).modifier(MacsBar(title: "Macs", large: false, add: nil)) }
+                                .frame(height: max(0, band.minY))
+                            Color.clear.frame(height: band.height)
+                            NavigationStack { lowerActions }
                         }
                     }
+                } else {
+                    let rotated = geo.size.width > geo.size.height && geo.size.height < DuoLayout.outerMaxHeight
+                    NavigationStack {
+                        macList(actions: true, rotated: rotated)
+                            .modifier(MacsBar(title: "Macs", large: !rotated, add: unfold, prominent: client.macs.isEmpty && !searchingAtLaunch))
+                    }
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
-            .frame(width: min(layout.leadingPage ?? geo.size.width, 720),
-                   height: layout.roomAboveFold ?? geo.size.height)
-            .frame(maxWidth: .infinity, maxHeight: .infinity,
-                   alignment: layout.leadingPage == nil ? .top : .topLeading)
+            .onChange(of: pageBand != nil || halfBand != nil, initial: true) { _, now in panes = now }
+            .onChange(of: pose == .laptop, initial: true) { _, now in laptop = now }
             .duoLog(posture, size: geo.size, screen: "connect screen")
         }
         .background(Palette.canvas)
-        .sheet(isPresented: pairingShown) {
-            NavigationStack {
-                GeometryReader { geo in
-                    if let link = client.pendingLink {
-                        Form {
-                            Section {
-                                LinkConfirmation(link: link, pair: {
-                                    typed = !scannerUsable
-                                    adding = true
-                                    homeCard = nil
-                                    client.confirmPendingLink()
-                                }, cancel: cancelPairing)
-                            }
-                        }
-                    } else {
-                        AddMacCard(client: client, layout: ConnectLayout(size: geo.size),
-                                   typed: $typed, scannerMode: scannerMode, close: cancelPairing,
-                                   editing: $editing, home: homeCard)
-                    }
-                }
-                .navigationTitle(homeCard.map { "Pair with \($0)" } ?? "Add Mac")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", action: cancelPairing)
-                            .keyboardShortcut(.cancelAction)
-                    }
-                }
-            }
-            .tint(Palette.accent)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+        .tint(Palette.accent)
+        .sheet(isPresented: Binding(get: { pairingShown.wrappedValue && !panes },
+                                    set: { if !$0, !panes { cancelPairing() } })) {
+            pairingPane
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .alert("New Group", isPresented: Binding(get: { newGroupFor != nil },
                                                   set: { if !$0 { newGroupFor = nil } })) {
@@ -1190,192 +1189,195 @@ struct ConnectScreen: View {
         .onChange(of: client.status) { _, line in announce(line) }
     }
 
-    private var macList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                hero
-                if client.macs.isEmpty && searchingAtLaunch {
-                    LookingCard()
-                        .transition(.opacity)
-                } else if client.macs.isEmpty {
-                    emptyStage
-                        .transition(.opacity)
+    /// Add Mac, or the code a tapped Mac shows: the sheet's contents, and on the open Duo the pane's.
+    private var pairingPane: some View {
+        NavigationStack {
+            GeometryReader { geo in
+                if let link = client.pendingLink {
+                    Form {
+                        Section {
+                            LinkConfirmation(link: link, pair: {
+                                typed = !scannerUsable || laptop
+                                adding = true
+                                homeCard = nil
+                                client.confirmPendingLink()
+                            }, cancel: cancelPairing)
+                        }
+                    }
                 } else {
-                    let sections = ConnectionList.sections(
-                        for: client.macs,
-                        macID: { ConnectionList.tileMac(macID: $0.macID, savedByName: $0.savedByName) },
-                        groups: client.macGroups)
-                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(section.title ?? "Available Macs")
-                                .font(.footnote.weight(.semibold))
-                                .textCase(.uppercase)
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 4)
-                            ForEach(section.items) { mac in
-                                macRow(mac)
+                    AddMacCard(client: client, layout: ConnectLayout(size: geo.size),
+                               typed: $typed, scannerMode: scannerMode, close: cancelPairing,
+                               editing: $editing, home: homeCard)
+                }
+            }
+            .navigationTitle(homeCard.map { "Pair with \($0)" } ?? "Add Mac")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: cancelPairing)
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .tint(Palette.accent)
+    }
+
+    /// The trailing page of the open Duo: the tapped Mac's page (pairing) or Add Mac; with neither,
+    /// what a tap does. The list on the leading page stays live.
+    @ViewBuilder private var trailingPage: some View {
+        if pairingShown.wrappedValue {
+            pairingPane
+        } else {
+            ContentUnavailableView {
+                Label(client.macs.isEmpty ? "Add your Mac" : "Choose a Mac", systemImage: "laptopcomputer")
+            } description: {
+                Text(client.macs.isEmpty
+                     ? "Open DuoDeck Host on your Mac, then scan or enter its pairing code here."
+                     : "Tap a Mac to control it, or add another with its pairing code.")
+                    .foregroundStyle(Palette.muted)
+            } actions: {
+                Button(action: unfold) { Label("Add Mac", systemImage: "qrcode.viewfinder") }
+                    .prominentAction()
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .accessibilityHint("Scan or enter a pairing code from your Mac.")
+            }
+        }
+    }
+
+    /// The laptop pose's lower half: what the list above is acted on with, the prominent one first.
+    private var lowerActions: some View {
+        List {
+            Section {
+                Button(action: unfold) {
+                    Label("Add Mac", systemImage: "qrcode.viewfinder").font(.headline).frame(maxWidth: .infinity)
+                }
+                .prominentAction()
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .accessibilityHint("Scan or enter a pairing code from your Mac.")
+            }
+            if client.showsNearbyHint || client.macs.isEmpty {
+                Section {
+                    if client.searchingNearby {
+                        HStack(spacing: Space.s2) {
+                            ProgressView()
+                            Text("Searching nearby…").foregroundStyle(Palette.muted)
+                        }
+                    } else {
+                        Button { client.searchNearby() } label: {
+                            Label("Search nearby", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                    }
+                }
+            }
+            helpSection
+        }
+        .listStyle(.insetGrouped)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// One section: Set up your Mac, Get DuoDeck Host, Account & Plan.
+    private var helpSection: some View {
+        Section {
+            NavigationLink { setupHelp } label: {
+                Label("Set up your Mac", systemImage: "questionmark.circle")
+            }
+            Link(destination: DuoDeckLinks.download) {
+                Label("Get DuoDeck Host", systemImage: "arrow.down.circle")
+            }
+            NavigationLink { AccountPlanPage(client: client) } label: {
+                LabeledContent {
+                    if let account = client.account { PlanBadge(pro: account.isPro) }
+                } label: {
+                    Label("Account & Plan", systemImage: "person.crop.circle")
+                }
+            }
+        }
+    }
+
+    /// The status or goodbye line, when there is one to say.
+    private var statusLine: String? {
+        guard !client.status.isEmpty, client.status != StreamClient.lookingOnNetwork,
+              client.status != StreamClient.lookingNearby else { return nil }
+        return client.status
+    }
+
+    /// Macs: a native grouped list. `actions`: the help section under the Macs (elsewhere it is the
+    /// laptop pose's lower half). `rotated`: one short page.
+    private func macList(actions: Bool, rotated: Bool) -> some View {
+        List {
+            if let line = statusLine {
+                // A notice the Mac or the store sent (update required, this device removed) needs
+                // the person; anything else is information.
+                let isNotice = client.notice?.text == line
+                Section {
+                    Callout(tone: isNotice ? .warning : .info, text: line) {
+                        if let notice = client.notice, notice.storeLink, isNotice, let url = DuoDeckLinks.appStore {
+                            Link("Update DuoDeck", destination: url)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
+            if client.macs.isEmpty && searchingAtLaunch {
+                Section {
+                    ContentUnavailableView {
+                        Label("Looking for your Macs…", systemImage: "laptopcomputer")
+                    } description: {
+                        ProgressView().padding(.top, Space.s2)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            } else if client.macs.isEmpty {
+                Section {
+                    ContentUnavailableView {
+                        Label("No Macs found", systemImage: "laptopcomputer")
+                    } description: {
+                        Text("Open DuoDeck Host on your Mac on the same Wi‑Fi, or connect with a USB cable. On this \(device)’s hotspot, use the cable or turn on Direct in DuoDeck Host.")
+                            .foregroundStyle(Palette.muted)
+                    } actions: {
+                        if actions, !client.searchingNearby {
+                            Button { client.searchNearby() } label: {
+                                Label("Search nearby", systemImage: "dot.radiowaves.left.and.right")
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                        } else if client.searchingNearby {
+                            HStack(spacing: Space.s2) {
+                                ProgressView()
+                                Text("Searching nearby…").foregroundStyle(Palette.muted)
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
-                if !client.status.isEmpty,
-                   client.status != StreamClient.lookingOnNetwork,
-                   client.status != StreamClient.lookingNearby {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(client.status, systemImage: "info.circle")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let notice = client.notice, notice.storeLink,
-                           notice.text == client.status, let url = DuoDeckLinks.appStore {
-                            Link("Update DuoDeck", destination: url).font(.subheadline.weight(.semibold))
+            } else {
+                let sections = ConnectionList.sections(
+                    for: client.macs,
+                    macID: { ConnectionList.tileMac(macID: $0.macID, savedByName: $0.savedByName) },
+                    groups: client.macGroups)
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                    Section {
+                        ForEach(section.items) { mac in
+                            macRow(mac)
                         }
+                    } header: {
+                        Text(section.title ?? "Available Macs").textCase(nil)
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.bar, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                quickActions
-                accountCard
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+            if actions { helpSection }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Palette.canvas)
+        .listStyle(.insetGrouped)
         .animation(.snappy(duration: 0.3), value: client.macs.map(\.id))
         .animation(.snappy(duration: 0.3), value: searchingAtLaunch)
         .task {
             try? await Task.sleep(for: .seconds(DiscoveryPolicy.networkFirst))
             searchingAtLaunch = false
-        }
-    }
-
-    /// The state in large type, as DuoDeck Host's home shows it on the Mac.
-    private var hero: some View {
-        let ready = client.macs.contains { !$0.looking }
-        return HStack(alignment: .center, spacing: 16) {
-            DuoDeckMark(size: 58)
-                .shadow(color: Palette.accent.opacity(0.35), radius: 14, y: 6)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(client.macs.isEmpty ? (searchingAtLaunch ? "Looking…" : "Add your Mac") : (ready ? "Ready" : "Your Macs"))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .contentTransition(.opacity)
-                HStack(spacing: 7) {
-                    Circle().fill(ready ? Color.green : Color.secondary.opacity(0.5)).frame(width: 8, height: 8)
-                    Text(client.macs.isEmpty ? "No Mac nearby yet"
-                         : "\(client.macs.count) Mac\(client.macs.count == 1 ? "" : "s") · tap to control")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var emptyStage: some View {
-        VStack(spacing: 18) {
-            MacIllustration(active: false)
-                .frame(width: 150, height: 100)
-            VStack(spacing: 6) {
-                Text("No Macs found").font(.title3.weight(.semibold))
-                Text("Open DuoDeck Host on your Mac on the same Wi‑Fi, or connect with a USB cable. On this iPhone's hotspot, use the cable or turn on Direct in DuoDeck Host.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            HStack(spacing: 10) {
-                Button(action: unfold) { Label("Add Mac", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                if !client.searchingNearby {
-                    Button { client.searchNearby() } label: {
-                        Label("Search nearby", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-            .controlSize(.large)
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity)
-        .background(Palette.bar, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-
-    private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Get started")
-                .font(.footnote.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            HStack(spacing: 12) {
-                Button(action: unfold) {
-                    ActionTile(symbol: "qrcode.viewfinder", title: "Add Mac", detail: "Scan its code")
-                }
-                NavigationLink { setupHelp } label: {
-                    ActionTile(symbol: "checklist", title: "Set up", detail: "Three steps")
-                }
-                Link(destination: DuoDeckLinks.download) {
-                    ActionTile(symbol: "arrow.down.circle", title: "Mac app", detail: "DuoDeck Host")
-                }
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var accountCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Account & Plan")
-                    .font(.footnote.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if let account = client.account {
-                    Text(account.isPro ? "DuoDeck Pro" : "Free")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(account.isPro ? Palette.accent.opacity(0.2) : Color.secondary.opacity(0.14), in: Capsule())
-                        .foregroundStyle(account.isPro ? Palette.accent : .secondary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                if let account = client.account {
-                    Text(account.user.email).font(.headline)
-                    Text(account.isPro ? "DuoDeck Pro active · syncs automatically to your Mac." : "Free local mode active · sign in syncs across your devices.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 12) {
-                        Button("Refresh") { client.refreshMegawebsAccount() }
-                        Button("Sign out", role: .destructive) { client.signOutMegawebs() }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                } else {
-                    Text("Sign in with Megawebs")
-                        .font(.headline)
-                    Text("Optional. Local control is always free; signing in syncs your plan to your Mac automatically.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Button {
-                        client.signInWithMegawebs()
-                    } label: {
-                        Text(client.authWorking ? "Signing in…" : "Sign in with Megawebs")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(client.authWorking)
-                }
-                if let err = client.authError {
-                    Text(err).font(.footnote).foregroundStyle(.orange)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.bar, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
 
@@ -1386,7 +1388,7 @@ struct ConnectScreen: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Open DuoDeck on your Mac")
                         Text("Use the Mac menu bar app to allow screen recording and control.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Palette.muted)
                     }
                 } icon: {
                     Image(systemName: "desktopcomputer")
@@ -1395,7 +1397,7 @@ struct ConnectScreen: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Connect your devices")
                         Text("Use the same Wi-Fi network or connect your iPhone or iPad by USB.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Palette.muted)
                     }
                 } icon: {
                     Image(systemName: "wifi")
@@ -1404,7 +1406,7 @@ struct ConnectScreen: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Choose your Mac")
                         Text("Tap its name in Macs. If a code appears on your Mac, scan or enter it.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Palette.muted)
                     }
                 } icon: {
                     Image(systemName: "hand.tap")
@@ -1415,7 +1417,7 @@ struct ConnectScreen: View {
                     if client.searchingNearby {
                         HStack {
                             ProgressView()
-                            Text("Searching nearby…").foregroundStyle(.secondary)
+                            Text("Searching nearby…").foregroundStyle(Palette.muted)
                         }
                     } else {
                         Button("Search nearby") {
@@ -1441,49 +1443,57 @@ struct ConnectScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// A Mac: a glyph tile, its name and one word for how this device reaches it. The row is the
+    /// button. Selected only where its page is open beside the list (the open Duo).
     private func macRow(_ mac: FoundMac) -> some View {
-        Button { client.connect(to: mac) } label: {
-            HStack(spacing: 16) {
-                MacIllustration(active: !mac.looking)
-                    .frame(width: 92, height: 64)
-                VStack(alignment: .leading, spacing: 5) {
+        let word = mac.word
+        let notPaired = word?.localizedCaseInsensitiveContains("not paired") ?? false
+        let update = word?.localizedCaseInsensitiveContains("update") ?? false
+        let reachable = !mac.looking && mac.route != .remote && !notPaired && !update
+        let desktop = ["imac", "mini", "studio", "mac pro"].contains { mac.name.localizedCaseInsensitiveContains($0) }
+            && !mac.name.localizedCaseInsensitiveContains("book")
+        let selected = panes && homeCard == mac.name
+        return Button { client.connect(to: mac) } label: {
+            HStack(spacing: Space.s3) {
+                GlyphTile(symbol: desktop ? "desktopcomputer" : "laptopcomputer", muted: mac.looking || notPaired)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(mac.name)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Palette.text)
                         .lineLimit(2)
-                    if let word = mac.word {
-                        HStack(spacing: 6) {
-                            if !mac.looking && mac.route != .remote {
-                                Circle().fill(.green).frame(width: 7, height: 7)
+                    if let word {
+                        HStack(spacing: Space.s1) {
+                            if reachable {
+                                Circle().fill(Palette.ok).frame(width: 8, height: 8)
                             } else if mac.route == .remote {
                                 Image(systemName: "globe").font(.caption2)
+                            } else if update {
+                                Image(systemName: "exclamationmark.triangle.fill").font(.caption2)
                             }
-                            Text(word).font(.subheadline).foregroundStyle(.secondary)
-                                .contentTransition(.opacity)
+                            Text(word).contentTransition(.opacity)
                         }
+                        .font(.subheadline)
+                        .foregroundStyle(update ? Palette.warn : Palette.muted)
                     }
                 }
-                Spacer(minLength: 8)
-                if asking(mac) {
+                Spacer(minLength: Space.s2)
+                if asking(mac) || mac.looking {
                     ProgressView()
                 } else {
-                    Image(systemName: "play.fill")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Palette.onAccent)
-                        .frame(width: 34, height: 34)
-                        .background(mac.looking ? Color.secondary.opacity(0.4) : Palette.accent, in: Circle())
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
                 }
             }
-            .padding(14)
-            .frame(minHeight: 92)
-            .background(Palette.bar, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(mac.looking ? Palette.separator : Palette.accent.opacity(0.35), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .frame(minHeight: ControlSize.rowTall - 2 * Space.s2)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressScale())
+        .listRowInsets(EdgeInsets(top: Space.s2, leading: Space.s4, bottom: Space.s2, trailing: Space.s4))
+        .listRowBackground(selected ? Palette.accentSoft : nil)
         .accessibilityLabel(rowLabel(mac))
         .accessibilityHint(rowHint(mac))
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu { menu(for: mac) }
     }
 
@@ -1538,7 +1548,7 @@ struct ConnectScreen: View {
     private func unfold() {
         client.cancelHomeAsk()
         client.pairing = .idle
-        typed = !scannerUsable
+        typed = !scannerUsable || laptop
         homeCard = nil
         adding = true
     }
@@ -1558,89 +1568,33 @@ struct ConnectScreen: View {
 
 // MARK: - Connect screen pieces
 
-/// A small drawn Mac with its picture lit while it is reachable.
-struct MacIllustration: View {
-    var active: Bool
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            VStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: h * 0.08, style: .continuous)
-                    .fill(Color(white: 0.12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: h * 0.05, style: .continuous)
-                            .fill(active
-                                  ? AnyShapeStyle(LinearGradient(colors: [Palette.accent, Palette.accent.opacity(0.45), .blue.opacity(0.55)],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                                  : AnyShapeStyle(Color(white: 0.25)))
-                            .overlay(alignment: .topLeading) {
-                                RoundedRectangle(cornerRadius: 2).fill(.white.opacity(active ? 0.75 : 0.2))
-                                    .frame(width: w * 0.32, height: h * 0.22)
-                                    .padding(h * 0.08)
-                            }
-                            .padding(h * 0.05)
-                    )
-                    .frame(width: w * 0.86, height: h * 0.78)
-                UnevenRoundedRectangle(topLeadingRadius: 1, bottomLeadingRadius: h * 0.08,
-                                       bottomTrailingRadius: h * 0.08, topTrailingRadius: 1, style: .continuous)
-                    .fill(Color(white: 0.6))
-                    .frame(width: w, height: h * 0.1)
-            }
-            .frame(width: w, height: h)
-            .shadow(color: active ? Palette.accent.opacity(0.3) : .clear, radius: 10, y: 4)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// While the network's first seconds pass.
-struct LookingCard: View {
-    @State private var pulse = false
-    var body: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                Circle().stroke(Palette.accent.opacity(0.25), lineWidth: 2)
-                    .scaleEffect(pulse ? 1.25 : 0.8).opacity(pulse ? 0 : 1)
-                Image(systemName: "laptopcomputer").font(.title2).foregroundStyle(Palette.accent)
-            }
-            .frame(width: 56, height: 56)
-            Text("Looking for your Macs…").font(.headline).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-        }
-        .padding(18)
-        .background(Palette.bar, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .onAppear { withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true } }
-    }
-}
-
-struct ActionTile: View {
-    let symbol: String
+/// The Macs screen's navigation bar: a large title on one upright page, inline on a short one, and
+/// Add Mac in the toolbar (prominent only while the list is empty).
+private struct MacsBar: ViewModifier {
     let title: String
-    let detail: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.title2)
-                .foregroundStyle(Palette.accent)
-                .frame(width: 44, height: 44)
-                .background(Palette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-        .background(Palette.bar, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-}
+    let large: Bool
+    /// Nil where Add Mac is drawn elsewhere (the open Duo's trailing page, the laptop pose's lower half).
+    let add: (() -> Void)?
+    var prominent = false
 
-/// A light press: the card sinks a little under the finger.
-struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(large ? .large : .inline)
+            .toolbar {
+                if let add {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if prominent {
+                            Button(action: add) { Text("Add Mac") }
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                                .accessibilityHint("Scan or enter a pairing code from your Mac.")
+                        } else {
+                            Button(action: add) { Text("Add Mac") }
+                                .accessibilityHint("Scan or enter a pairing code from your Mac.")
+                        }
+                    }
+                }
+            }
     }
 }

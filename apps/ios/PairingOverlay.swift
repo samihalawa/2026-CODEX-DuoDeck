@@ -134,20 +134,25 @@ struct PairingOverlay: View {
         close()
     }
 
+    private var codeStatus: CodeField.Status {
+        switch client.pairing {
+        case .paired: return .done
+        case .failed(let p): return p.field == .code ? .error : .normal
+        default: return .normal
+        }
+    }
+
     private var codeField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PairingField(prompt: "0000 0000 0000", label: "Code", text: $code, keyboard: PairingField.codeKeyboard, submit: .go, monospaced: true)
+            CodeField(text: $code, status: codeStatus, disabled: working, complete: pairTyped)
                 .focused($codeFocused)
-                .onSubmit(pairTyped)
-                .onChange(of: code) { _, typed in
-                    let grouped = PairingField.grouped(typed)
-                    if grouped != typed { code = grouped }
-                }
-            Button("Pair Mac", action: pairTyped)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(working)
-                .frame(maxWidth: .infinity)
+            Button(action: pairTyped) {
+                Text("Pair Mac").font(.headline).frame(maxWidth: .infinity)
+            }
+            .prominentAction()
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(working || !CodeField.isComplete(code))
         }
         .disabled(working)
     }
@@ -174,7 +179,7 @@ struct PairingOverlay: View {
         case .paired(let name):
             Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.text)
+                .foregroundStyle(Palette.ok)
                 .onAppear { AccessibilityNotification.Announcement("Paired with \(name).").post() }
         case .failed(let p):
             ProblemLine(text: p.text)

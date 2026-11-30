@@ -84,6 +84,39 @@ enum FloatingKeyboard {
     }
 }
 
+extension FloatingKeyboard {
+    /// The two pages of the iPhone Duo's inner display for a floating panel (layouts.md): the deck
+    /// page, where the panel opens (the trailing page open sideways, the lower half in the laptop
+    /// pose), and the stage page. Open flat and sideways iOS reports no fold, so the pages keep to
+    /// the crease. Nil everywhere there is one page.
+    static func pages(in container: CGSize, fold: FoldInfo, pose: DuoPosture.Pose) -> (deck: CGRect, stage: CGRect)? {
+        switch pose {
+        case .book, .flatLandscape:
+            guard let band = fold.verticalBand ?? (pose == .flatLandscape ? DuoPosture.standInFold(container) : nil) else { return nil }
+            return (CGRect(x: band.maxX, y: 0, width: max(0, container.width - band.maxX), height: container.height),
+                    CGRect(x: 0, y: 0, width: max(0, band.minX), height: container.height))
+        case .laptop:
+            guard let band = fold.horizontalBand else { return nil }
+            return (CGRect(x: 0, y: band.maxY, width: container.width, height: max(0, container.height - band.maxY)),
+                    CGRect(x: 0, y: 0, width: container.width, height: max(0, band.minY)))
+        case .unknown, .flatPortrait, .closedUpright, .closedSide:
+            return nil
+        }
+    }
+
+    /// `center` kept so the panel is whole on `page`, 4 pt from each of its edges.
+    static func clamp(_ center: CGPoint, panel: CGSize, to page: CGRect, topInset: CGFloat = 0, bottomInset: CGFloat = 0,
+                      container: CGSize) -> CGPoint {
+        let halfW = min(panel.width, max(0, page.width - 8)) / 2
+        let halfH = min(panel.height, max(0, page.height - 8)) / 2
+        let top = max(page.minY + 4, page.minY == 0 ? max(8, topInset + 4) : 0)
+        let bottom = min(page.maxY - 4, page.maxY >= container.height ? container.height - max(8, bottomInset + 4) : .greatestFiniteMagnitude)
+        let minX = page.minX + 4 + halfW, maxX = max(minX, page.maxX - 4 - halfW)
+        let minY = top + halfH, maxY = max(minY, bottom - halfH)
+        return CGPoint(x: min(max(center.x, minX), maxX), y: min(max(center.y, minY), maxY))
+    }
+}
+
 /// Whether the floating keyboard shows on a stream screen. One per screen, as its InputOverlayProxy.
 final class FloatingKeyboardState: ObservableObject {
     @Published var shown = false
@@ -92,6 +125,9 @@ final class FloatingKeyboardState: ObservableObject {
 struct FloatingKeyboardPanel: View {
     let client: StreamClient
     let container: CGSize
+    /// The Duo's pages (`FloatingKeyboard.pages`): the panel opens on the deck page and stays on the
+    /// page it is on. Nil on one page.
+    var pages: (deck: CGRect, stage: CGRect)? = nil
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
     var switchToSystemKeyboard: (() -> Void)? = nil
@@ -122,8 +158,34 @@ struct FloatingKeyboardPanel: View {
 
     private var safeStoredX: Double { (storedX.isFinite && storedX >= 0 && storedX <= 1) ? storedX : 0.5 }
     private var safeStoredY: Double { (storedY.isFinite && storedY >= 0 && storedY <= 1) ? storedY : 0.62 }
-    private var width: CGFloat { FloatingKeyboard.width(in: container.width, step: sizeStep) }
-    private var gap: CGFloat { width < 290 ? 3.5 : 5 }
+    /// The width the panel may take: its page's on the Duo, else the screen's.
+    private var roomWidth: CGFloat { pages.map { min($0.deck.width, $0.stage.width) } ?? container.width }
+    private var width: CGFloat { FloatingKeyboard.width(in: roomWidth, step: sizeStep) }
+    /// Never moved by the person: it opens where the pose says.
+    private var untouched: Bool { storedX == 0.5 && (storedY == 0.62 || storedY == 0.68) }
+
+    /// Where the stored position puts the panel, and on the Duo the page that holds it.
+    private func resting(_ offset: CGSize = .zero) -> CGPoint {
+        let stored = CGPoint(x: safeStoredX * container.width, y: safeStoredY * container.height)
+        guard let pages else {
+            return FloatingKeyboard.clamp(CGPoint(x: stored.x + offset.width, y: stored.y + offset.height),
+                                          panel: panelSize, in: container,
+                                          topInset: topInset, bottomInset: bottomInset, fold: duoFold)
+        }
+        let page: CGRect
+        let start: CGPoint
+        if untouched {
+            page = pages.deck
+            start = CGPoint(x: page.midX, y: page.midY)
+        } else {
+            page = pages.stage.contains(stored) ? pages.stage : pages.deck
+            start = stored
+        }
+        return FloatingKeyboard.clamp(CGPoint(x: start.x + offset.width, y: start.y + offset.height),
+                                      panel: panelSize, to: page, topInset: topInset, bottomInset: bottomInset,
+                                      container: container)
+    }
+    private var gap: CGFloat { Space.s1 }
     private var keyWidth: CGFloat { max(18, (width - 16 - 9 * gap) / 10) }
     private var keyHeight: CGFloat {
         let base = min(44, max(32, keyWidth * 1.22))
@@ -135,10 +197,7 @@ struct FloatingKeyboardPanel: View {
     }
 
     var body: some View {
-        let stored = CGPoint(x: safeStoredX * container.width, y: safeStoredY * container.height)
-        let center = FloatingKeyboard.clamp(CGPoint(x: stored.x + drag.width, y: stored.y + drag.height),
-                                            panel: panelSize, in: container,
-                                            topInset: topInset, bottomInset: bottomInset, fold: duoFold)
+        let center = resting(drag)
         VStack(spacing: gap) {
             handle
             modifierRow
@@ -147,12 +206,10 @@ struct FloatingKeyboardPanel: View {
             }
             bottomRow
         }
-        .padding(8)
+        .padding(Space.s2)
         .frame(width: width)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-        .opacity(clear ? 0.58 : 1)
+        .floatingGlass(in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .opacity(clear ? Opacity.clear : 1)
         .background(GeometryReader { geo in
             Color.clear.onChange(of: geo.size, initial: true) { _, size in
                 if size.width > 0, size.height > 0 { panelSize = size }
@@ -194,10 +251,8 @@ struct FloatingKeyboardPanel: View {
 
     private func clampStoredToContainer() {
         guard container.width > 120, container.height > 120 else { return }
-        let kept = FloatingKeyboard.clamp(
-            CGPoint(x: safeStoredX * container.width, y: safeStoredY * container.height),
-            panel: panelSize, in: container,
-            topInset: topInset, bottomInset: bottomInset, fold: duoFold)
+        guard !untouched else { return }
+        let kept = resting()
         storedX = kept.x / container.width
         storedY = kept.y / container.height
     }
@@ -216,7 +271,7 @@ struct FloatingKeyboardPanel: View {
     /// Buttons stay outside the drag gesture so taps never get swallowed as drags; double-tapping
     /// the central grip recenters and resets the keyboard size.
     private var handle: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s2) {
             barButton(clear ? "circle.lefthalf.filled" : "circle.fill", label: clear ? "Make solid" : "Make see-through") {
                 clear.toggle()
             }
@@ -225,7 +280,7 @@ struct FloatingKeyboardPanel: View {
             }
             ZStack {
                 Color.clear
-                Capsule().fill(.secondary.opacity(0.65)).frame(width: 48, height: 5)
+                Capsule().fill(Palette.onDeckMuted.opacity(0.65)).frame(width: 48, height: 4)
             }
             .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
             .contentShape(Rectangle())
@@ -239,10 +294,7 @@ struct FloatingKeyboardPanel: View {
                 DragGesture(minimumDistance: 3, coordinateSpace: .global)
                     .updating($drag) { value, state, _ in state = value.translation }
                     .onEnded { value in
-                        let moved = CGPoint(x: safeStoredX * container.width + value.translation.width,
-                                            y: safeStoredY * container.height + value.translation.height)
-                        let kept = FloatingKeyboard.clamp(moved, panel: panelSize, in: container,
-                                                          topInset: topInset, bottomInset: bottomInset, fold: duoFold)
+                        let kept = resting(value.translation)
                         if container.width > 0 { storedX = kept.x / container.width }
                         if container.height > 0 { storedY = kept.y / container.height }
                     }
@@ -261,7 +313,7 @@ struct FloatingKeyboardPanel: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.onDeckMuted)
                 .frame(width: 34, height: 28)
                 .contentShape(Rectangle())
         }
@@ -305,7 +357,7 @@ struct FloatingKeyboardPanel: View {
                     Text(String(shown))
                         .font(.system(size: min(20, keyHeight * 0.48), weight: .regular))
                         .frame(maxWidth: index == 2 ? keyWidth * 1.08 : .infinity, maxHeight: .infinity)
-                        .background(Palette.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(FloatingKeyStyle())
@@ -326,9 +378,9 @@ struct FloatingKeyboardPanel: View {
             Button { type(" ") } label: {
                 Text("space")
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.onDeckMuted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Palette.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                     .contentShape(Rectangle())
             }
             .buttonStyle(FloatingKeyStyle())
@@ -345,7 +397,7 @@ struct FloatingKeyboardPanel: View {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(FloatingKeyStyle())
@@ -359,13 +411,13 @@ struct FloatingKeyboardPanel: View {
         } label: {
             Text(title)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(on ? Palette.onAccent : Palette.text)
+                .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(on ? Palette.accent : Palette.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(on ? Palette.armed : Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(FloatingKeyStyle())
-        .accessibilityLabel(name)
+        .accessibilityLabel(on ? "\(name), held. Tap to release." : "\(name), hold for the next key")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -376,10 +428,10 @@ struct FloatingKeyboardPanel: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: 16, weight: .medium)) }
                 if let text { Text(text).font(.system(size: 13, weight: .medium)) }
             }
-            .foregroundStyle(on ? Palette.onAccent : Palette.text)
+            .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
             .frame(width: keyWidth * 1.45)
             .frame(maxHeight: .infinity)
-            .background(on ? Palette.accent : Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(on ? Palette.armed : Palette.keyPressed, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(FloatingKeyStyle())
@@ -393,11 +445,11 @@ struct FloatingKeyboardPanel: View {
         let down = held.contains(usage) || activeHoldUsage == usage
         return Image(systemName: symbol)
             .font(.system(size: wide ? 16 : 13, weight: .medium))
-            .foregroundStyle(accent ? Palette.onAccent : Palette.text)
+            .foregroundStyle(accent ? Palette.onDeckAccent : Palette.onDeck)
             .frame(width: wide ? keyWidth * 1.45 : nil)
             .frame(maxWidth: wide ? nil : .infinity, maxHeight: .infinity)
-            .background(accent ? Palette.accent : Palette.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .opacity(down ? 0.55 : 1)
+            .background(accent ? Palette.deckAccent : Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
+            .opacity(down ? Opacity.pressed : 1)
             .scaleEffect(down ? 0.94 : 1)
             .contentShape(Rectangle())
             .gesture(
@@ -448,8 +500,8 @@ struct FloatingKeyboardPanel: View {
 private struct FloatingKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Palette.text)
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .foregroundStyle(Palette.onDeck)
+            .opacity(configuration.isPressed ? Opacity.pressed : 1)
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }

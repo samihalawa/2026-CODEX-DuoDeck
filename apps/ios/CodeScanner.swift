@@ -53,11 +53,19 @@ struct CodeScanner: View {
     private var denied: Bool { mode == .denied || (mode == .live && (access == .denied || access == .restricted)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let caption = notDuoDeck ? "That’s not a DuoDeck pairing code." : retryNeedsTap ? "Tap the code to try again."
+            : mac.map(DiscoveryPolicy.HomeCopy.viewfinderCaption) ?? "Point at the code on your Mac"
+        return VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control)
+                // The viewfinder is dark in both appearances; refused, it is an outlined well.
                 if denied {
-                    VStack(alignment: .leading, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.borderControl, lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.panel)
+                }
+                if denied {
+                    VStack(alignment: .leading, spacing: 12) {
                         Text("DuoDeck can’t use the camera. Enter the code instead, or allow the camera in Settings.")
                             .font(.system(size: 15))
                             .foregroundStyle(Palette.text)
@@ -82,18 +90,28 @@ struct CodeScanner: View {
                     Frame()
                     Image(systemName: "qrcode.viewfinder")
                         .font(.system(size: 44, weight: .light))
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(Palette.onDeckMuted)
+                }
+                if !denied {
+                    // The caption sits inside the viewfinder, at its foot: amber for a wrong code.
+                    VStack {
+                        Spacer(minLength: 0)
+                        HStack(spacing: 4) {
+                            if notDuoDeck { Image(systemName: "exclamationmark.triangle.fill") }
+                            Text(caption)
+                        }
+                        .font(.footnote.weight(notDuoDeck ? .semibold : .regular))
+                        .foregroundStyle(notDuoDeck ? Palette.armed : Palette.onDeck)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.58), in: Capsule(style: .continuous))
+                        .padding(12)
+                    }
+                    .accessibilityHidden(!notDuoDeck && !retryNeedsTap)
                 }
             }
             .accessibilityElement(children: denied ? .contain : .ignore)
             .accessibilityLabel(denied ? "" : mac.map(DiscoveryPolicy.HomeCopy.viewfinderLabel) ?? "Camera. Point it at the code on your Mac.")
-            if !denied {
-                Text(notDuoDeck ? "That’s not a DuoDeck pairing code." : retryNeedsTap ? "Tap the code to try again."
-                     : mac.map(DiscoveryPolicy.HomeCopy.viewfinderCaption) ?? "Point at the code on your Mac")
-                    .font(.system(size: 13))
-                    .foregroundStyle(notDuoDeck ? Color.orange : Palette.muted)
-                    .accessibilityHidden(!notDuoDeck && !retryNeedsTap)
-            }
         }
         .task(id: notDuoDeckToken) {
             guard notDuoDeckToken > 0 else { return }

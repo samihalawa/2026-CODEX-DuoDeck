@@ -66,90 +66,132 @@ struct AddMacCard: View {
     private var working: Bool { if case .working = client.pairing { return true }; if case .paired = client.pairing { return true }; return false }
     private var problem: PairingProblem? { if case .failed(let p) = client.pairing { return p }; return nil }
 
+    /// The Duo's hinge (iOS 27.1): in the laptop pose the reading goes above the fold and the
+    /// controls below it.
+    @Environment(\.duoEnvironment) private var duoEnvironment
+
+    private var codeStatus: CodeField.Status {
+        if case .paired = client.pairing { return .done }
+        if let problem, problem.field == .code { return .error }
+        return .normal
+    }
+
     var body: some View {
-        Form {
-            Section {
-                Text(home.map { "Enter or scan the code shown on \($0)." }
-                     ?? "On your Mac, open DuoDeck and choose Pair iPhone or iPad…")
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                if CodeScanner.isSupported || scannerMode != .live {
-                    Picker("Pairing method", selection: Binding(get: { typed }, set: { value in
-                        client.pairing = .idle
-                        focus = nil
-                        typed = value
-                    })) {
-                        Text("Scan code").tag(false)
-                        Text("Enter code").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(working)
+        GeometryReader { geo in
+            // The fold in this card's own space: the laptop pose's band, if it crosses the card.
+            if let band = DuoPosture.read(geo, duoEnvironment).info(in: geo.size).horizontalBand,
+               band.minY > 120, geo.size.height - band.maxY > 120 {
+                VStack(spacing: 0) {
+                    Form { reading }
+                        .frame(height: band.minY)
+                    Color.clear.frame(height: band.height)
+                    Form { controls }
+                }
+            } else {
+                Form {
+                    reading
+                    controls
                 }
             }
-            if typed {
-                Section {
-                    PairingField(prompt: "0000 0000 0000", label: "Pairing code", text: $code,
-                                 keyboard: PairingField.codeKeyboard, submit: .go, monospaced: true)
-                        .focused($focus, equals: .code)
-                        .onSubmit(pair)
-                        .onChange(of: code) { _, typed in
-                            let grouped = PairingField.grouped(typed)
-                            if grouped != typed { code = grouped }
-                        }
-                    if let problem, problem.field == .code { ProblemLine(text: problem.text) }
-                    if home == nil {
-                        DisclosureGroup("Different network? Enter address (optional)", isExpanded: $showManualAddress) {
-                            PairingField(prompt: "Mac address (optional)", label: "Address", text: $address,
-                                         keyboard: .URL, submit: .go)
-                                .focused($focus, equals: .address)
-                                .onSubmit(pair)
-                            if let problem, problem.field == .address { ProblemLine(text: problem.text) }
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        }
+        .onChange(of: focus) { _, f in editing = f != nil }
+        .accessibilityAction(.escape, close)
+        .background(EscapeKey(action: close))
+    }
+
+    /// What is read: the instruction, the method, the code or the camera, and the problem.
+    @ViewBuilder private var reading: some View {
+        Section {
+            Text(home.map { "Enter or scan the code shown on \($0)." }
+                 ?? "On your Mac, open DuoDeck Host and choose Pair iPhone or iPad…")
+                .font(.body)
+                .foregroundStyle(Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            if CodeScanner.isSupported || scannerMode != .live {
+                Picker("Pairing method", selection: Binding(get: { typed }, set: { value in
+                    client.pairing = .idle
+                    focus = nil
+                    typed = value
+                })) {
+                    Text("Scan code").tag(false)
+                    Text("Enter code").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(working)
+            }
+        }
+        if typed {
+            Section {
+                CodeField(text: $code, status: codeStatus, disabled: working, complete: pair)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            } footer: {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    if case .paired(let name) = client.pairing {
+                        Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Palette.ok)
+                    } else if let problem, problem.field == .code {
+                        ProblemLine(text: problem.text)
                     }
-                } footer: {
                     if home != nil {
                         Text("The 12-digit code is shown on your Mac.")
                     } else if let first = nearbyMacs.first {
                         Text(nearbyMacs.count == 1
-                             ? "Pairs automatically with \(first.name) — no IP address needed."
-                             : "Pairs automatically with \(nearbyMacs.count) nearby Macs — no IP address needed.")
+                             ? "Pairs automatically with \(first.name). No address needed."
+                             : "Pairs automatically with \(nearbyMacs.count) nearby Macs. No address needed.")
                     } else {
                         Text("Enter the 12-digit code shown on your Mac. DuoDeck finds Macs on Wi-Fi or USB automatically.")
                     }
+                }
+                .foregroundStyle(Palette.muted)
+            }
+        } else if !working {
+            Section {
+                CodeScanner(mode: scannerMode,
+                            onLink: { client.scanned($0, tapped: $1, overlay: false) },
+                            retryNeedsTap: client.scanRetryNeedsTap, mac: home)
+                    .frame(height: layout.short ? 210 : 280)
+                    .listRowInsets(EdgeInsets())
+            } footer: {
+                Text("Point the camera at the pairing code on your Mac.").foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    /// What is acted on: the address, Pair Mac and the progress.
+    @ViewBuilder private var controls: some View {
+        if typed {
+            if home == nil {
+                Section {
+                    DisclosureGroup("Different network? Enter address (optional)", isExpanded: $showManualAddress) {
+                        PairingField(prompt: "Mac address (optional)", label: "Address", text: $address,
+                                     keyboard: .URL, submit: .go)
+                            .focused($focus, equals: .address)
+                            .onSubmit(pair)
+                        if let problem, problem.field == .address { ProblemLine(text: problem.text) }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.muted)
                 }
                 .disabled(working)
                 .onChange(of: problem?.field) { _, field in
                     if field == .address { showManualAddress = true }
                 }
-                Section {
-                    Button(action: pair) {
-                        Text("Pair Mac").frame(maxWidth: .infinity, minHeight: 30)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(working)
-                    .keyboardShortcut(.defaultAction)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-            } else if !working {
-                Section {
-                    CodeScanner(mode: scannerMode,
-                                onLink: { client.scanned($0, tapped: $1, overlay: false) },
-                                retryNeedsTap: client.scanRetryNeedsTap, mac: home)
-                        .frame(height: layout.short ? 210 : 280)
-                        .listRowInsets(EdgeInsets())
-                } footer: {
-                    Text("Point the camera at the pairing code on your Mac.")
-                }
             }
-            Section { progress }
+            Section {
+                Button(action: pair) {
+                    Text("Pair Mac").font(.headline).frame(maxWidth: .infinity)
+                }
+                .prominentAction()
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .disabled(working || !CodeField.isComplete(code))
+                .keyboardShortcut(.defaultAction)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
         }
-        .onChange(of: focus) { _, f in editing = f != nil }
-        .accessibilityAction(.escape, close)
-        .background(EscapeKey(action: close))
+        Section { progress }
     }
 
     private func pair() {
@@ -177,10 +219,10 @@ struct AddMacCard: View {
             .foregroundStyle(Palette.muted)
             .frame(minHeight: 24)
             .accessibilityElement(children: .combine)
-        case .paired(let name):
+        case .paired(let name) where !typed:
             Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
                 .font(.footnote)
-                .foregroundStyle(Palette.text)
+                .foregroundStyle(Palette.ok)
         case .failed(let p) where p.field == .card || !typed:
             ProblemLine(text: p.text)
         default:
@@ -200,8 +242,8 @@ struct PairingField: View {
     var monospaced = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label).font(.subheadline).foregroundStyle(Palette.muted)
             TextField("", text: $text, prompt: Text(prompt))
                 .font(monospaced ? .body.monospacedDigit() : .body)
                 .foregroundStyle(Palette.text)
@@ -234,17 +276,17 @@ struct PairingField: View {
     }
 }
 
-/// An inline problem, orange, under the field it belongs to; VoiceOver announces it.
+/// An inline problem, in the warning colour, under the field it belongs to; VoiceOver announces it.
 struct ProblemLine: View {
     let text: String
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(.footnote)
-        .foregroundStyle(Color.orange)
-                .accessibilityElement(children: .combine)
+        .foregroundStyle(Palette.warn)
+        .accessibilityElement(children: .combine)
         .onAppear { AccessibilityNotification.Announcement(text).post() }
         .onChange(of: text) { _, t in AccessibilityNotification.Announcement(t).post() }
     }
@@ -356,7 +398,7 @@ struct LinkConfirmation: View {
     private var at: String { link.addresses.first?.text ?? "its address" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Pair with \(link.name) at \(at)?")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Palette.text)
@@ -366,14 +408,14 @@ struct LinkConfirmation: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 18) {
+            HStack(spacing: 16) {
                 Button(action: pair) {
                     Text("Pair")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.onAccent)
                         .frame(minWidth: 88, minHeight: 44)
                         .padding(.horizontal, 12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.accent))
+                        .background(Capsule(style: .continuous).fill(Palette.accent))
                 }
                 .buttonStyle(.plain)
                 Button("Cancel", action: cancel)

@@ -542,9 +542,9 @@ enum TourPolicy {
     static let skipTitle = "Skip"
     static let nextTitle = "Next"
     static let doneTitle = "Done"
-    static let skipHint = "Ends the tour. Take the Tour in Settings shows it again."
+    static let skipHint = "Ends the tour. Show me around in Settings shows it again."
     /// The Settings panel's last row.
-    static let takeTourTitle = "Take the Tour"
+    static let takeTourTitle = "Show me around"
     static func takeTourFootnote(device: String) -> String { "A short tour of DuoDeck’s controls on this \(device)." }
     static func takeTourHint(device: String) -> String { "Shows how to use DuoDeck on this \(device)." }
 
@@ -662,7 +662,7 @@ enum TourPolicy {
                                                plain(features.pasteRightAway ? " puts it where \(mac)’s cursor is." : " sends it to \(mac)’s clipboard.")], new: true))
             }
             if features.sound {
-                rows.append(row("speaker.wave.2", [strong("Send Audio"), plain(", a beta, plays \(mac)’s sound here, and "), strong("Mute"), plain(" silences this \(device) alone.")], new: true))
+                rows.append(row("speaker.wave.2", [strong("Send audio"), plain(", a beta, plays \(mac)’s sound here, and "), strong("Mute"), plain(" silences this \(device) alone.")], new: true))
             }
             if !features.clipboard && !features.sound {
                 rows.append(row("arrow.down.circle", [strong("Update DuoDeck on \(mac)"), plain(" to copy and paste between it and this \(device), and to hear its sound here.")], new: true))
@@ -672,11 +672,11 @@ enum TourPolicy {
                             hint: layout == .phone ? "In Settings, the last button in the row under the picture." : "In Settings, the last button in the bar.")
         case .settings:
             var rows = [row("xmark.circle", [strong("Disconnect"), plain(" is at the bottom of Settings.")]),
-                        row("questionmark.circle", [strong("Take the Tour"), plain(" is there too, to see this again.")])]
+                        row("questionmark.circle", [strong("Show me around"), plain(" is there too, to see this again.")])]
             // This device's own new switches (its Settings group): a finger's drag and a thumbnail's
             // hold, which VoiceOver has no way of its own to make.
             if !voiceOver {
-                rows.append(row("arrow.up.arrow.down", [strong("Reverse Scrolling"), plain(" turns a finger’s drag and the on-screen trackpad’s two-finger scroll around.")], new: true))
+                rows.append(row("arrow.up.arrow.down", [strong("Reverse scrolling"), plain(" turns a finger’s drag and the on-screen trackpad’s two-finger scroll around.")], new: true))
                 rows.append(row("timer", [strong("Hold to Show Window Controls"), plain(" sets how long you hold a window’s thumbnail before its controls show.")], new: true))
             }
             if layout == .landscape {
@@ -707,7 +707,7 @@ enum TourPolicy {
             // card, upright's alone, which a phone is always offered at its first upright turn (the
             // Settings card's would miss a tour taken sideways).
             if layout == .phone && features.largerPicture {
-                rows.append(row("rectangle.expand.vertical", [strong("Larger Picture"), plain(", in Settings: a window’s picture takes the place of the thumbnails and reaches down to where the keyboard comes up.")], new: true))
+                rows.append(row("rectangle.expand.vertical", [strong("Larger picture"), plain(", in Settings: a window’s picture takes the place of the thumbnails and reaches down to where the keyboard comes up.")], new: true))
             }
             let subtitle = keysOnItsSide ? "On its side, DuoDeck adds keys and a trackpad." : "Upright, DuoDeck adds keys and a trackpad."
             let hint: String
