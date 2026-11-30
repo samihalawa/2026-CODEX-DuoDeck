@@ -16,24 +16,69 @@ extension Color {
     }
 }
 
+/// Every colour token of the DuoDeck design system (tokens.json). App surfaces follow the system's
+/// light and dark; the session tokens (`deck…`, `armed…`) are fixed and never change with the
+/// appearance: a session is dark in both.
 enum Palette {
+    private static func dynamic(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        func ui(_ hex: UInt32, _ alpha: CGFloat) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+        }
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark, darkAlpha) : ui(light, lightAlpha) })
+    }
+
+    // App surfaces (dd-bg, dd-surface, dd-fill, dd-fill-pressed).
     static let canvas = Color(uiColor: .systemGroupedBackground)
     static let bar = Color(uiColor: .secondarySystemGroupedBackground)
     static let control = Color(uiColor: .tertiarySystemFill)
-    static let controlOpen = accent.opacity(0.14)
-    static let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 196.0 / 255, green: 181.0 / 255, blue: 253.0 / 255, alpha: 1)
-            : UIColor(red: 109.0 / 255, green: 40.0 / 255, blue: 217.0 / 255, alpha: 1)
-    })
-    static let onAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
-    static let text = Color.primary
-    static let barLabel = Color.secondary
-    static let muted = Color.secondary
+    static let fillPressed = Color(uiColor: .systemFill)
+
+    // Accent (dd-accent, dd-on-accent, dd-accent-soft, dd-accent-edge).
+    static let accent = dynamic(0x6d28d9, 0xc4b5fd)
+    static let onAccent = dynamic(0xffffff, 0x110c22)
+    static let accentSoft = dynamic(0x6d28d9, 0xc4b5fd, lightAlpha: 0.14, darkAlpha: 0.16)
+    static let accentEdge = dynamic(0x6d28d9, 0xc4b5fd, lightAlpha: 0.35, darkAlpha: 0.4)
+    static let controlOpen = accentSoft
+
+    // Text (dd-text, dd-text-2, dd-muted): named colours in the asset catalog.
+    static let text = Color("DuoDeckText")
+    static let text2 = Color("DuoDeckText2")
+    static let muted = Color("DuoDeckMuted")
+    static let barLabel = muted
+    static let borderControl = Color("DuoDeckBorderControl")
+
+    // Status (dd-ok, dd-warn, dd-danger and their soft fills). Always with a word and a glyph.
+    static let ok = Color("DuoDeckOk")
+    static let okSoft = dynamic(0x047857, 0x34d399, lightAlpha: 0.11, darkAlpha: 0.14)
+    static let warn = Color("DuoDeckWarn")
+    static let warnSoft = dynamic(0xffb020, 0xffb020, lightAlpha: 0.18, darkAlpha: 0.16)
+    static let danger = Color("DuoDeckDanger")
+    static let dangerSoft = dynamic(0xc0271d, 0xff7a70, lightAlpha: 0.1, darkAlpha: 0.16)
+
+    // Session: the stage and the deck, the same in both appearances.
+    /// dd-stage: the ground under the Mac's picture.
     static let panel = Color.black
-    static let trackpad = Color(uiColor: .secondarySystemGroupedBackground)
-    static let thumbBody = Color(uiColor: .systemFill)
-    static let thumbTitleBar = Color(uiColor: .tertiarySystemBackground)
+    static let deck = Color(hex: 0x0f121c)
+    static let deckRaised = Color(hex: 0x171b29)
+    static let key = Color(hex: 0x222739)
+    static let keyPressed = Color(hex: 0x343b54)
+    static let keyEdge = Color(hex: 0x6a7088)
+    static let onDeck = Color(hex: 0xf4f6fb)
+    static let onDeckMuted = Color(hex: 0xa9b4c8)
+    static let deckAccent = Color(hex: 0xc4b5fd)
+    static let onDeckAccent = Color(hex: 0x110c22)
+    static let deckAccentSoft = Color(hex: 0xc4b5fd, opacity: 0.18)
+    /// dd-armed: input held on the Mac right now (a latched modifier, a drag, Precision, a locked size).
+    static let armed = Color(hex: 0xffb020)
+    static let onArmed = Color(hex: 0x1a1203)
+    static let armedSoft = Color(hex: 0xffb020, opacity: 0.18)
+    /// dd-glass-edge: the hairline of floating glass over the picture.
+    static let glassEdge = Color.white.opacity(0.18)
+
+    static let trackpad = deckRaised
+    static let thumbBody = Color(hex: 0x343b54)
+    static let thumbTitleBar = Color(hex: 0x222739)
     static let iconFallback = Color(uiColor: .systemGray)
     static let separator = Color(uiColor: .separator).opacity(0.45)
 }
