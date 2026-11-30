@@ -11,7 +11,7 @@
   --bg: #f7f8fa;
   --bg-alt: #eef1f6;
   --bg-glass: rgba(255, 255, 255, 0.78);
-  --bg-card: rgba(255, 255, 255, 0.84);
+  --bg-card: #ffffff;
   --bg-subtle: rgba(15, 23, 42, 0.045);
   --bg-stage: #111420;
   --text: #0b0d12;
@@ -41,7 +41,7 @@
     --bg: #0b0c10;
     --bg-alt: #12151e;
     --bg-glass: rgba(17, 19, 27, 0.78);
-    --bg-card: rgba(21, 24, 34, 0.82);
+    --bg-card: #151822;
     --bg-subtle: rgba(255, 255, 255, 0.06);
     --bg-stage: #07080d;
     --text: #f3f5fa;
@@ -66,7 +66,7 @@
   --bg: #0b0c10;
   --bg-alt: #12151e;
   --bg-glass: rgba(17, 19, 27, 0.78);
-  --bg-card: rgba(21, 24, 34, 0.82);
+  --bg-card: #151822;
   --bg-subtle: rgba(255, 255, 255, 0.06);
   --bg-stage: #07080d;
   --text: #f3f5fa;
@@ -104,10 +104,7 @@ body {
   max-width: 100%;
   font-family: var(--font);
   color: var(--text);
-  background:
-    radial-gradient(900px 460px at 10% -6%, var(--accent-soft), transparent 65%),
-    radial-gradient(760px 440px at 92% 4%, rgba(109, 40, 217, 0.08), transparent 62%),
-    var(--bg);
+  background: var(--bg);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
@@ -257,7 +254,6 @@ select {
 .btn:hover {
   text-decoration: none;
   border-color: var(--accent-border);
-  transform: translateY(-1px);
 }
 
 .btn-primary {
@@ -358,8 +354,6 @@ select {
 
 .glass-panel {
   background: var(--bg-card);
-  backdrop-filter: blur(22px) saturate(1.5);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
   border: 1px solid var(--border);
   border-radius: 26px;
   box-shadow: var(--shadow-lg);
@@ -499,9 +493,7 @@ select {
 .mac-canvas {
   position: relative;
   padding: 18px;
-  background:
-    radial-gradient(600px 260px at 80% 10%, rgba(109, 40, 217, 0.30), transparent 70%),
-    linear-gradient(145deg, #171c2b 0%, #0d1019 100%);
+  background: #000000;
   overflow: hidden;
   min-height: 210px;
   transition: opacity 150ms ease;
@@ -712,7 +704,7 @@ select {
   height: 176px;
   border-radius: 18px;
   padding: 10px 8px;
-  background: radial-gradient(circle at 50% 45%, rgba(109, 40, 217, 0.55), #131622 80%);
+  background: #0f121c;
   border: 2px solid rgba(255, 255, 255, 0.20);
   display: flex;
   flex-direction: column;
@@ -782,7 +774,6 @@ select {
   border-radius: var(--radius);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
 }
 
 .bento-card.is-wide {
