@@ -5,6 +5,14 @@ import StreamProtocol
 
 /// The everyday controls: host state, one setup action, login, clipboard, and updates.
 struct GeneralPane: View {
+    /// The four features DuoDeck Pro names, by the entitlement's keys (the website's and the iPhone's).
+    static let proFeatures: [(key: String, title: String, symbol: String)] = [
+        ("remote_access", "Remote Access", "globe"),
+        ("virtual_display", "Virtual Display", "display"),
+        ("audio_streaming", "Audio Streaming", "speaker.wave.2"),
+        ("cloud_device_sync", "Auto Mac Sync", "arrow.triangle.2.circlepath"),
+    ]
+
     let model: AppModel
     @Bindable var settings: HostSettings
     var previewUpdates: UpdatePolicy.Pane?
@@ -58,7 +66,7 @@ struct GeneralPane: View {
                         }
                     } label: {
                         Label(item.title, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DuoDeckHostStyle.warn)
                         Text(item.subtitle)
                     }
                 }
@@ -95,32 +103,44 @@ struct GeneralPane: View {
                 if let account = model.account {
                     LabeledContent {
                         HStack(spacing: 8) {
-                            Text(account.isPro ? "DuoDeck Pro" : "Free")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(account.isPro ? Color.purple.opacity(0.18) : Color.secondary.opacity(0.14), in: Capsule())
+                            PlanBadge(pro: account.isPro)
                             Button("Refresh") { model.refreshAccount() }
                             Button("Sign Out") { model.signOutOnMac() }
                         }
                     } label: {
                         Text(account.user.email)
-                        Text("Megawebs Account · synced across iPhone & Mac")
+                        Text(account.isPro ? "DuoDeck Pro active · syncs automatically from your iPhone." : "Free local mode active · sign in syncs across your devices.")
                     }
                 } else {
                     LabeledContent {
-                        Button(model.authWorking ? "Signing in…" : "Sign In…") { model.signInOnMac() }
+                        Button(model.authWorking ? "Signing in…" : "Sign in with Megawebs…") { model.signInOnMac() }
                             .disabled(model.authWorking)
                     } label: {
-                        Text("Megawebs Account")
-                        Text("Optional. Local control is always free; signing in syncs DuoDeck Pro automatically from your iPhone.")
+                        Text("Megawebs account")
+                        Text("Optional. Local control is always free; signing in syncs your plan to your Mac automatically.")
                     }
                 }
                 if let err = model.authError {
-                    Text(err).font(.callout).foregroundStyle(.orange)
+                    Text(err).font(.callout).foregroundStyle(DuoDeckHostStyle.warn)
                 }
             } header: {
-                Text("Account")
+                Text("Account & Plan")
+            }
+
+            // What the plan covers, each with the plan badge. A list: it gates nothing.
+            Section {
+                ForEach(Self.proFeatures, id: \.key) { feature in
+                    LabeledContent {
+                        PlanBadge(pro: model.account?.hasFeature(feature.key) ?? false, feature: true)
+                    } label: {
+                        Label(feature.title, systemImage: feature.symbol)
+                    }
+                }
+            } header: {
+                Text("DuoDeck Pro")
+            } footer: {
+                Text("Pairing, streaming on your network and control are free and need no account.")
+                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
             }
 
             Section {
@@ -130,7 +150,7 @@ struct GeneralPane: View {
                     Button("Approve Login Item…") { model.loginItem.openSystemSettings() }
                 }
                 if let error = model.loginItem.error {
-                    Text(error).font(.callout).foregroundStyle(.red)
+                    Text(error).font(.callout).foregroundStyle(DuoDeckHostStyle.danger)
                 }
             }
 

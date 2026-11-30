@@ -242,7 +242,7 @@ struct PairDeviceView: View {
                 if let wrongFrom {
                     Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DuoDeckHostStyle.warn)
                 }
                 Text("A paired device can see and control this Mac.")
                     .foregroundStyle(.secondary)
@@ -280,7 +280,7 @@ struct PairDeviceView: View {
                 if let wrongFrom {
                     Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DuoDeckHostStyle.warn)
                 }
                 Text("A paired device can see and control this Mac.")
                     .foregroundStyle(.secondary)
@@ -295,7 +295,7 @@ struct PairDeviceView: View {
             Text("This code no longer works.")
         case .doorDown(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(DuoDeckHostStyle.warn)
         }
     }
 
