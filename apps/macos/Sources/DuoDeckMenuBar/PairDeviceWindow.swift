@@ -214,7 +214,6 @@ struct PairDeviceView: View {
         }
         .padding(20)
         .frame(width: 440)
-        .tint(DuoDeckHostStyle.accent)
         .task(id: phase) {
             // Paired: closes itself after 3 s, unless the Turn On line still has something to say
             // (never on a window a device opened, which has no such line).
@@ -242,7 +241,7 @@ struct PairDeviceView: View {
                 if let wrongFrom {
                     Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DuoDeckHostStyle.warn)
                 }
                 Text("A paired device can see and control this Mac.")
                     .foregroundStyle(.secondary)
@@ -280,7 +279,7 @@ struct PairDeviceView: View {
                 if let wrongFrom {
                     Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DuoDeckHostStyle.warn)
                 }
                 Text("A paired device can see and control this Mac.")
                     .foregroundStyle(.secondary)
@@ -295,7 +294,7 @@ struct PairDeviceView: View {
             Text("This code no longer works.")
         case .doorDown(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(DuoDeckHostStyle.warn)
         }
     }
 
@@ -349,6 +348,7 @@ struct PairDeviceView: View {
                 Button("Cancel", action: actions.close)
                     .keyboardShortcut(.cancelAction)
                 Button("New Code", action: actions.newCode)
+                    .prominent()
                     .keyboardShortcut(.defaultAction)
             case .doorDown:
                 Button("Cancel", action: actions.close)
@@ -516,20 +516,13 @@ struct QRCodeView: View {
             // A whole number of points, so centring never lands the bitmap on half a pixel (which
             // smooths every module's edge); the spare pixel is more white quiet zone.
             let side = (CGFloat(image.width) / displayScale).rounded(.up)
-            if spent {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.secondary.opacity(0.12))
-                    .overlay(Image(systemName: "qrcode").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary))
-                    .frame(width: side, height: side)
-                    .accessibilityHidden(true)
-            } else {
-                Image(decorative: image, scale: displayScale)
-                    .frame(width: side, height: side, alignment: .topLeading)
-                    .background(Color.white)
-                    .accessibilityElement()
-                    .accessibilityLabel("Pairing code image")
-                    .accessibilityAddTraits(.isImage)
-            }
+            Image(decorative: image, scale: displayScale)
+                .frame(width: side, height: side, alignment: .topLeading)
+                .background(Color.white)
+                .opacity(spent ? 0.22 : 1)
+                .accessibilityElement()
+                .accessibilityLabel(spent ? "Expired pairing code image" : "Pairing code image")
+                .accessibilityAddTraits(.isImage)
         }
     }
 }

@@ -66,6 +66,8 @@ struct HostSettingsPanel: View {
         return UIAccessibility.isVoiceOverRunning
     }
 
+    @AppStorage(DiagnosticsReadout.key) private var showReadout = false
+
     var body: some View {
         NavigationStack {
             Form {
@@ -85,7 +87,7 @@ struct HostSettingsPanel: View {
                     }
                 }
                 if let problem = client.settingsProblem {
-                    Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                 }
                 Section {
                     NavigationLink {
@@ -121,31 +123,12 @@ struct HostSettingsPanel: View {
                         Label("Advanced", systemImage: "slider.horizontal.3")
                     }
                 }
-                Section("Account & Plan") {
-                    if let account = client.account {
-                        LabeledContent(account.user.email) {
-                            Text(account.isPro ? "DuoDeck Pro" : "Free")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(account.isPro ? Palette.accent : .secondary)
-                        }
-                        Text("Synced automatically with \(mac).")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button("Refresh Plan") { client.refreshMegawebsAccount() }
-                        Button("Sign Out", role: .destructive) { client.signOutMegawebs() }
-                    } else {
-                        Button(client.authWorking ? "Signing in…" : "Sign in with Megawebs") {
-                            client.signInWithMegawebs()
-                        }
-                        .disabled(client.authWorking)
-                        Text("Optional. Local control is free without an account.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                ProSection(account: client.account)
+                AccountSection(client: client, mac: mac)
                 Section {
                     Button(role: .destructive) { client.disconnect() } label: {
                         Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right")
+                            .foregroundStyle(.red)
                     }
                     .accessibilityLabel("Disconnect from \(mac)")
                 }
@@ -158,7 +141,6 @@ struct HostSettingsPanel: View {
                 }
             }
         }
-        .tint(Palette.accent)
         .accessibilityAction(.escape, close)
         .background(EscapeKey(action: close))
         .sensoryFeedback(.warning, trigger: client.settingsRefusals)
@@ -407,7 +389,7 @@ struct HostSettingsPanel: View {
                 Section { Text(note).font(.footnote).foregroundStyle(.secondary) }
             }
             if let problem = client.settingsProblem {
-                Section { Text(problem).foregroundStyle(.orange) }
+                Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }
         } else {
             settingsAvailability
@@ -428,11 +410,19 @@ struct HostSettingsPanel: View {
                     Text(locked ?? directFooter(on: direct))
                 }
             }
-            Section("Diagnostics") {
+            Section {
                 if let stream = state.stream {
-                    Text(Self.readout(stream, route: client.route))
-                        .font(.subheadline).monospacedDigit()
-                        .accessibilityLabel(Self.spokenReadout(stream, route: client.route, remote: remoteRoute))
+                    DiagnosticsTiles(tiles: [
+                        ("Picture", "\(stream.width)×\(stream.height)"),
+                        ("Rate", "\(stream.fps) fps"),
+                        ("Bitrate", "\(stream.mbps) Mbps"),
+                        ("Round trip", Self.rttText(client.linkStats)),
+                    ], slow: client.slowLink)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Self.spokenReadout(stream, route: client.route, remote: remoteRoute))
+                    Toggle("Show readout on the picture", isOn: $showReadout)
                 } else {
                     Text("No active stream").foregroundStyle(.secondary)
                 }
@@ -443,6 +433,10 @@ struct HostSettingsPanel: View {
                     Text("The command-line host keeps these settings until it quits.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("Diagnostics")
+            } footer: {
+                Text("The readout shows frames per second, frame age and round trip over the picture. It turns amber when the link is slow.")
             }
         } else {
             settingsAvailability
@@ -454,7 +448,7 @@ struct HostSettingsPanel: View {
             if olderMac {
                 Label("Update DuoDeck on \(mac) to change its settings here.", systemImage: "arrow.down.circle")
             } else {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ProgressView()
                     Text("Loading settings…").foregroundStyle(.secondary)
                 }
@@ -539,7 +533,7 @@ struct HostSettingsPanel: View {
                         .id(Self.clipboardRowsID)
                     if let note = client.clipboardNote {
                         Text(note.text).font(.footnote)
-                            .foregroundStyle(note.warning ? Color.orange : Palette.muted)
+                            .foregroundStyle(note.warning ? Color.orange : .secondary)
                             .accessibilityHidden(true)
                     }
                 }
@@ -739,10 +733,10 @@ private struct BetaTag: View {
     var body: some View {
         Text("Beta")
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(Palette.muted)
-            .padding(.horizontal, 6)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .overlay(Capsule().strokeBorder(Palette.muted.opacity(0.6), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1))
             .fixedSize()
             .accessibilityHidden(true)
     }
@@ -753,8 +747,8 @@ private struct RowTitle: View {
     let title: String
     let since: Double?
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title).foregroundStyle(Palette.text)
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(.primary)
             PendingSpinner(since: since)
         }
     }
@@ -785,17 +779,17 @@ private struct GestureRow: View {
     }
     private var row: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 icon
-                Text(gesture).foregroundStyle(Palette.text)
+                Text(gesture).foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                Text(action).foregroundStyle(Palette.muted)
+                Text(action).foregroundStyle(.secondary)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 icon
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(gesture).foregroundStyle(Palette.text)
-                    Text(action).foregroundStyle(Palette.muted)
+                    Text(gesture).foregroundStyle(.primary)
+                    Text(action).foregroundStyle(.secondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -808,7 +802,7 @@ private struct GestureRow: View {
     }
     private var icon: some View {
         Image(systemName: symbol)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .frame(width: 24)
             .accessibilityHidden(true)
     }
@@ -877,12 +871,12 @@ private struct ThumbnailHoldRow: View {
         .rowFrame()
     }
 
-    private var title: some View { Text(ThumbnailHold.title).foregroundStyle(Palette.text) }
+    private var title: some View { Text(ThumbnailHold.title).foregroundStyle(.primary) }
 
     private var value: some View {
         Text(ThumbnailHold.valueText(seconds))
             .monospacedDigit()
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .fixedSize()
     }
 
@@ -922,12 +916,12 @@ private struct ClipboardPasteRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Text(title).foregroundStyle(Palette.text)
+                Text(title).foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 ClipboardPasteButton(client: client)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                Text(title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 ClipboardPasteButton(client: client)
             }
             .padding(.vertical, 8)
@@ -944,7 +938,7 @@ private struct PendingSpinner: View {
     @State private var shown = false
     var body: some View {
         ZStack {
-            if shown { ProgressView().controlSize(.small).tint(Palette.muted) }
+            if shown { ProgressView().controlSize(.small) }
         }
         .frame(width: shown ? nil : 0)
         .accessibilityHidden(true)
@@ -963,7 +957,7 @@ private struct PendingSpinner: View {
 private extension View {
     /// A row inside a group: at least 44 pt tall, inset 14 pt.
     func rowFrame() -> some View {
-        frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 14)
+        frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 16)
     }
 }
 
@@ -979,5 +973,66 @@ extension EnvironmentValues {
     var largerPictureOffered: Bool {
         get { self[LargerPictureOfferedKey.self] }
         set { self[LargerPictureOfferedKey.self] = newValue }
+    }
+}
+
+// MARK: - Diagnostics tiles and readout
+
+/// Settings › Advanced › Connection details: the stream's numbers as tiles, amber when the link is slow.
+struct DiagnosticsTiles: View {
+    let tiles: [(title: String, value: String)]
+    var slow = false
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s2), GridItem(.flexible(), spacing: Space.s2)], spacing: Space.s2) {
+            ForEach(tiles, id: \.title) { tile in
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text(tile.title).font(.footnote).foregroundStyle(.secondary)
+                    Text(tile.value)
+                        .font(.system(.body, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(slow && tile.title == "Round trip" ? Color.orange : .primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .padding(Space.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(slow && tile.title == "Round trip" ? Color.orange.opacity(0.14) : Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            }
+        }
+    }
+}
+
+/// The readout over the picture (components/DiagnosticsHUD), in every build behind a switch in
+/// Settings › Advanced › Connection details: "58 fps · age 9 ms · rtt 7 ms · 3024×1898", orange
+/// while the link is slow. It never takes a touch.
+struct DiagnosticsReadout: View {
+    static let key = "DuoDeck.showReadout"
+    @ObservedObject var client: StreamClient
+    @AppStorage(DiagnosticsReadout.key) private var shown = false
+
+    var body: some View {
+        if shown, client.connected {
+            let stats = client.linkStats
+            let size = client.videoSize == .zero ? "no video" : "\(Int(client.videoSize.width))×\(Int(client.videoSize.height))"
+            let age = stats?.frameAge.map { "\($0.median) ms" } ?? "–"
+            let rtt = stats?.rtt.map { "\($0.median) ms" } ?? "–"
+            Text("\(stats?.fps ?? 0) fps · age \(age) · rtt \(rtt) · \(size)")
+                .font(.system(size: 11, weight: .medium, design: .monospaced).monospacedDigit())
+                .foregroundStyle(client.slowLink ? .white : .primary)
+                .lineLimit(1)
+                .padding(.horizontal, Space.s2)
+                .padding(.vertical, Space.s1)
+                .background {
+                    if client.slowLink {
+                        Capsule(style: .continuous).fill(Color.orange)
+                    } else {
+                        Capsule(style: .continuous).fill(.ultraThinMaterial)
+                    }
+                }
+                .padding(Space.s2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }

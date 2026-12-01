@@ -5,6 +5,14 @@ import StreamProtocol
 
 /// The everyday controls: host state, one setup action, login, clipboard, and updates.
 struct GeneralPane: View {
+    /// The four features DuoDeck Pro names, by the entitlement's keys (the website's and the iPhone's).
+    static let proFeatures: [(key: String, title: String, symbol: String)] = [
+        ("remote_access", "Remote Access", "globe"),
+        ("virtual_display", "Virtual Display", "display"),
+        ("audio_streaming", "Audio Streaming", "speaker.wave.2"),
+        ("cloud_device_sync", "Auto Mac Sync", "arrow.triangle.2.circlepath"),
+    ]
+
     let model: AppModel
     @Bindable var settings: HostSettings
     var previewUpdates: UpdatePolicy.Pane?
@@ -58,7 +66,7 @@ struct GeneralPane: View {
                         }
                     } label: {
                         Label(item.title, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DuoDeckHostStyle.warn)
                         Text(item.subtitle)
                     }
                 }
@@ -91,36 +99,22 @@ struct GeneralPane: View {
                 FirewallSection(verdict: firewall)
             }
 
+            AccountSectionMac(model: model)
+
+            // What the plan covers, each with the plan badge. A list: it gates nothing.
             Section {
-                if let account = model.account {
+                ForEach(Self.proFeatures, id: \.key) { feature in
                     LabeledContent {
-                        HStack(spacing: 8) {
-                            Text(account.isPro ? "DuoDeck Pro" : "Free")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(account.isPro ? Color.purple.opacity(0.18) : Color.secondary.opacity(0.14), in: Capsule())
-                            Button("Refresh") { model.refreshAccount() }
-                            Button("Sign Out") { model.signOutOnMac() }
-                        }
+                        PlanBadge(pro: model.account?.hasFeature(feature.key) ?? false, feature: true)
                     } label: {
-                        Text(account.user.email)
-                        Text("Megawebs Account · synced across iPhone & Mac")
+                        Label(feature.title, systemImage: feature.symbol)
                     }
-                } else {
-                    LabeledContent {
-                        Button(model.authWorking ? "Signing in…" : "Sign In…") { model.signInOnMac() }
-                            .disabled(model.authWorking)
-                    } label: {
-                        Text("Megawebs Account")
-                        Text("Optional. Local control is always free; signing in syncs DuoDeck Pro automatically from your iPhone.")
-                    }
-                }
-                if let err = model.authError {
-                    Text(err).font(.callout).foregroundStyle(.orange)
                 }
             } header: {
-                Text("Account")
+                Text("DuoDeck Pro")
+            } footer: {
+                Text("Pairing, streaming on your network and control are free and need no account.")
+                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
             }
 
             Section {
@@ -130,7 +124,7 @@ struct GeneralPane: View {
                     Button("Approve Login Item…") { model.loginItem.openSystemSettings() }
                 }
                 if let error = model.loginItem.error {
-                    Text(error).font(.callout).foregroundStyle(.red)
+                    Text(error).font(.callout).foregroundStyle(DuoDeckHostStyle.danger)
                 }
             }
 
@@ -148,6 +142,114 @@ struct GeneralPane: View {
                                                                        openRelease: { NSWorkspace.shared.open($0) }))
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Shared `"Account"` section matching iPhone (`components/AccountSection`, `A2`, `M3`, `A7`, `A8`, `N6`).
+private struct AccountSectionMac: View {
+    let model: AppModel
+    @State private var confirmSignOut = false
+    @State private var confirmDelete = false
+    @State private var showDevices = false
+
+    var body: some View {
+        Section {
+            if let account = model.account {
+                let name = account.user.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let display = name.isEmpty ? account.user.email : name
+                LabeledContent {
+                    PlanBadge(pro: account.isPro)
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(display.first.map { String($0).uppercased() } ?? "M")
+                            .font(.headline)
+                            .foregroundStyle(DuoDeckHostStyle.accent)
+                            .frame(width: 28, height: 28)
+                            .background(DuoDeckHostStyle.accentSoft, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(display)
+                            Text(account.user.email)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                LabeledContent("Plan", value: account.tierLabel)
+
+                DisclosureGroup("Macs and devices (\(model.accountDevices.count))", isExpanded: $showDevices) {
+                    if model.accountDevices.isEmpty {
+                        Text("No devices registered on this account yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(model.accountDevices) { device in
+                            LabeledContent(device.deviceName) {
+                                HStack(spacing: 8) {
+                                    Text(device.platform.capitalized)
+                                        .foregroundStyle(.secondary)
+                                    Button("Remove", role: .destructive) {
+                                        Task { await model.revokeAccountDevice(device.deviceId) }
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    Button("Refresh") { model.refreshAccount() }
+                        .disabled(model.authWorking || model.authDeleting)
+                    Button("Switch Account…") { model.switchAccountOnMac() }
+                        .disabled(model.authWorking || model.authDeleting)
+                    Spacer()
+                    Button("Sign Out", role: .destructive) { confirmSignOut = true }
+                        .disabled(model.authDeleting)
+                    Button("Delete Account…", role: .destructive) { confirmDelete = true }
+                        .disabled(model.authDeleting)
+                }
+                .confirmationDialog("Sign out of DuoDeck on this Mac?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                    Button("Sign Out", role: .destructive) { model.signOutOnMac() }
+                    Button("Cancel", role: .cancel) {}
+                }
+                .confirmationDialog(
+                    "Delete this account? Your plan and synced Macs are removed from every device.",
+                    isPresented: $confirmDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Account", role: .destructive) {
+                        Task { await model.deleteAccountOnMac() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+            } else {
+                LabeledContent {
+                    Button(model.authWorking ? "Signing in…" : "Sign in with Megawebs") { model.signInOnMac() }
+                        .disabled(model.authWorking)
+                } label: {
+                    Text("Not signed in")
+                    Text("Sign in to keep your plan and Macs together.")
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("Plan", value: "Free")
+            }
+
+            if let err = model.authError {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(DuoDeckHostStyle.warn)
+            }
+        } header: {
+            Text("Account")
+        } footer: {
+            if model.account != nil {
+                Text("Deletes your Megawebs account and removes synced Macs from every device.")
+                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
+            } else {
+                Text("Optional. DuoDeck always works over your network without an account.")
+                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
             }
         }
     }

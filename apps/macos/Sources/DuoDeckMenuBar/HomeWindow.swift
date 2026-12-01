@@ -79,7 +79,6 @@ struct HomeView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .tint(DuoDeckHostStyle.accent)
         .frame(minWidth: 820, minHeight: 540)
         .onAppear { model.permissions.refresh() }
         .toolbar {
@@ -122,11 +121,11 @@ struct HomeView: View {
     private var subtitle: String { presentation.advertisedName ?? "This Mac" }
 
     private var stateColor: Color {
-        if !allGranted { return .orange }
+        if !allGranted { return DuoDeckHostStyle.warn }
         switch presentation.glyph {
-        case .streaming, .connected: return .green
-        case .attention: return .orange
-        case .idle: return Color.secondary.opacity(0.6)
+        case .streaming, .connected: return DuoDeckHostStyle.ok
+        case .attention: return DuoDeckHostStyle.warn
+        case .idle: return DuoDeckHostStyle.muted
         }
     }
 
@@ -141,11 +140,17 @@ struct HomeView: View {
         } else if paired.isEmpty {
             FirstDeviceStage(appURL: Self.iosApp, canPair: presentation.canPair) { model.pairDevice() }
         } else {
-            WaitingStage(device: lastDevice)
+            WaitingStage(
+                device: lastDevice,
+                appearsAs: presentation.advertisedName,
+                paired: paired,
+                canPair: presentation.canPair,
+                pair: { model.pairDevice() }
+            )
         }
         ForEach(presentation.attention.filter { allGranted || !($0.action == .allowScreenRecording || $0.action == .allowAccessibility) }) { item in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DuoDeckHostStyle.warn)
                 Text(item.title).font(.body.weight(.semibold)).help(item.subtitle)
                 Spacer(minLength: 12)
                 if item.action != .none { Button("Review…") { review(item.action) } }
@@ -198,7 +203,7 @@ private struct StreamingStage: View {
                     Label(DuoDeckHostStyle.deviceName(device.title), systemImage: device.symbol)
                         .font(.title3).foregroundStyle(.secondary)
                     if let issue = device.issue {
-                        Text(issue).foregroundStyle(.orange)
+                        Text(issue).foregroundStyle(DuoDeckHostStyle.warn)
                     } else if let detail = device.detail {
                         Stats(parts: detail.components(separatedBy: " · "))
                     }
@@ -228,7 +233,7 @@ private struct Stats: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.value).font(.title3.weight(.semibold)).monospacedDigit()
-                    Text(item.label).font(.caption).foregroundStyle(.secondary)
+                    Text(item.label).font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
                 }
             }
         }
@@ -259,7 +264,7 @@ private struct FirstDeviceStage: View {
                 VStack(spacing: 8) {
                     Image(decorative: image, scale: 1).interpolation(.none).resizable()
                         .frame(width: 148, height: 148)
-                    Text("App Store").font(.caption).foregroundStyle(.secondary)
+                    Text("App Store").font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("App Store code for DuoDeck on iPhone and iPad")
@@ -279,11 +284,55 @@ private struct Step: View {
     }
 }
 
-/// Paired before, nobody connected now.
+/// Paired before, nobody connected now (`E8`): instructions, appears-as name, paired devices, Pair action.
 private struct WaitingStage: View {
     let device: String
+    let appearsAs: String?
+    let paired: [PairedDeviceSummary]
+    let canPair: Bool
+    let pair: () -> Void
+
     var body: some View {
-        Text("Open DuoDeck on your \(device).").font(.title2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Open DuoDeck on your \(device).")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+
+            if let appearsAs, !appearsAs.isEmpty {
+                Label("Appears as \(appearsAs)", systemImage: "macbook")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !paired.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Paired devices")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(paired.prefix(5)) { item in
+                        HStack(spacing: 10) {
+                            Image(systemName: item.name.localizedCaseInsensitiveContains("ipad") ? "ipad" : "iphone")
+                                .foregroundStyle(.secondary)
+                            Text(DuoDeckHostStyle.deviceName(item.name))
+                                .font(.body)
+                            if let route = item.lastRoute, !route.isEmpty {
+                                Text("· \(route)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(action: pair) {
+                Text("Pair iPhone or iPad…").padding(.horizontal, 8)
+            }
+            .controlSize(.large)
+            .prominent()
+            .disabled(!canPair)
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+        }
     }
 }
 
@@ -304,7 +353,7 @@ private struct PermissionsStage: View {
     private func line(_ title: String, _ detail: String, granted: Bool, allow: @escaping () -> Void) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: granted ? "checkmark.circle.fill" : "circle")
-                .font(.title3).foregroundStyle(granted ? Color.green : Color.secondary)
+                .font(.title3).foregroundStyle(granted ? DuoDeckHostStyle.ok : Color.secondary)
             Text(title).font(.title3).help(detail)
             Spacer(minLength: 24)
             if !granted { Button("Allow…", action: allow).controlSize(.large).prominent() }
@@ -367,7 +416,7 @@ private struct Sidebar: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(DuoDeckHostStyle.deviceName(device.name))
                                 Text(isConnected ? "Connected" : Self.lastConnected(device))
-                                    .font(.caption).foregroundStyle(isConnected ? Color.green : Color.secondary)
+                                    .font(.caption).foregroundStyle(isConnected ? DuoDeckHostStyle.ok : Color.secondary)
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -434,9 +483,13 @@ private struct Caption: View {
     var body: some View { Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
 }
 
-private extension View {
-    /// Liquid Glass's prominent button on macOS 26, the bordered prominent one before it.
+extension View {
+    /// Liquid Glass's prominent button on macOS 26, the bordered prominent one before it (`M2`).
     @ViewBuilder func prominent() -> some View {
-        if #available(macOS 26.0, *) { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.borderedProminent) }
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glassProminent).tint(DuoDeckHostStyle.accent)
+        } else {
+            self.buttonStyle(.borderedProminent).tint(DuoDeckHostStyle.accent)
+        }
     }
 }

@@ -394,7 +394,7 @@ private struct TourDim: View {
                     .fill(Color.black.opacity(0.58), style: FillStyle(eoFill: true))
                 if let hole {
                     RingShape(hole: hole, radius: radius)
-                        .stroke(Palette.accent, lineWidth: 2)
+                        .stroke(Color.accentColor, lineWidth: 2)
                         .modifier(RingPulse(hole: hole, size: g.size, step: step, on: !reduceMotion))
                 }
             }
@@ -527,15 +527,12 @@ private struct TourCard: View {
                 }
             }
             footer
-                .padding(.top, 14)
+                .padding(.top, 16)
         }
-        .padding(14)
-        .background(Self.shape.fill(Palette.bar))
-        .overlay(Self.shape.strokeBorder(Palette.separator, lineWidth: 1))
-        .shadow(color: .black.opacity(0.16), radius: 24, x: 0, y: 12)
+        .padding(16)
+        .floatingGlass(in: Self.shape)
         .overlay { tail }
         .contentShape(Self.shape)
-        .tint(Palette.accent)
         // In: from 0.94 about where its tail is, as the panel grows from its button.
         .scaleEffect(appeared || reduceMotion ? 1 : 0.94, anchor: appearAnchor)
         .onAppear {
@@ -561,7 +558,7 @@ private struct TourCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(copy.title)
                 .font(.headline)
-                .foregroundStyle(Palette.text)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
                 .accessibilityLabel(TourPolicy.spokenTitle(copy, index: run.index, count: run.count))
@@ -571,11 +568,11 @@ private struct TourCard: View {
             if let subtitle = copy.subtitle {
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
             }
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(copy.rows.enumerated()), id: \.offset) { _, row in
                     rowView(row)
                 }
@@ -590,7 +587,7 @@ private struct TourCard: View {
     @ViewBuilder private func rowView(_ row: TourRow) -> some View {
         let text = Text(Self.attributed(row))
             .font(.subheadline)
-            .foregroundStyle(Palette.text)
+            .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
         Group {
@@ -614,7 +611,7 @@ private struct TourCard: View {
     private func symbol(_ row: TourRow) -> some View {
         Image(systemName: row.symbol)
             .font(.subheadline)
-            .foregroundStyle(Palette.accent)
+            .foregroundStyle(Color.accentColor)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(.bounce, value: run.at)
             .symbolEffectsRemoved(reduceMotion)
@@ -629,7 +626,7 @@ private struct TourCard: View {
         for span in row.spans {
             var piece = AttributedString(span.text)
             if span.strong { piece.font = .subheadline.weight(.semibold) }
-            if span.isNew { piece.foregroundColor = Palette.accent }
+            if span.isNew { piece.foregroundColor = Color.accentColor }
             out += piece
         }
         return out
@@ -664,32 +661,24 @@ private struct TourCard: View {
         Button(action: skip) {
             Text(TourPolicy.skipTitle)
                 .font(.body)
-                .foregroundStyle(Palette.accent)
                 .lineLimit(1)
                 .fixedSize()
                 .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .glassButton(prominent: false)
         .accessibilityHint(TourPolicy.skipHint)
     }
 
     private func nextButton(wide: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Button(action: next) {
+        Button(action: next) {
             Text(run.isLast ? TourPolicy.doneTitle : TourPolicy.nextTitle)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.onAccent)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.vertical, 4)
                 .frame(minWidth: 88, minHeight: 44)
                 .frame(maxWidth: wide ? .infinity : nil)
-                .padding(.horizontal, 12)
-                .background(shape.fill(Palette.accent))
-                .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .glassButton(prominent: true)
         .keyboardShortcut(.defaultAction)
         // A tap on the dim: Next grows a little and back (brightens, under Reduce Motion).
         .phaseAnimator([0.0, 1.0, 0.0], trigger: nudges) { button, phase in
@@ -704,10 +693,10 @@ private struct TourCard: View {
     /// The step's place in the run: none on a one-card run. The title says it to VoiceOver.
     @ViewBuilder private var dots: some View {
         if run.count > 1 {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(0..<run.count, id: \.self) { i in
                     Circle()
-                        .fill(i == run.index ? Palette.accent : Palette.muted.opacity(0.4))
+                        .fill(i == run.index ? Color.accentColor : Color.secondary.opacity(0.4))
                         .frame(width: 6, height: 6)
                 }
             }
@@ -717,21 +706,14 @@ private struct TourCard: View {
 
     // MARK: Tail
 
-    /// The tail, when the card sits where its step wants it (TourPolicy.place: never on a card
-    /// that had to grow over its targets), drawn with the card so it moves with it. Also reports
-    /// where the card is, for the dim's tap area and the console. Both come from the card's laid
-    /// out height, not from its frame on screen, which the appear animation's scale changes every
-    /// frame: placed again at the height it was given, a card lands where TourCardLayout put it
-    /// (as tall as its words, or as the room, which place() hands back unchanged).
+    /// Reports where the card is for the dim's tap area and the console, without painting extra strokes over glass (`N7`).
     private var tail: some View {
         GeometryReader { g in
             let placed = geometry.place(height: g.size.height)
             ZStack(alignment: .topLeading) {
                 if let tail = placed.tail {
                     TailFill(tipX: tail.x - placed.card.minX, up: tail.edge == .up)
-                        .fill(Palette.bar)
-                    TailEdge(tipX: tail.x - placed.card.minX, up: tail.edge == .up)
-                        .stroke(Palette.separator, lineWidth: 1)
+                        .fill(.regularMaterial)
                 }
             }
             .frame(width: g.size.width, height: g.size.height)

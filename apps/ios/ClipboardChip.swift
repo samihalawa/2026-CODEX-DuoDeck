@@ -29,20 +29,20 @@ struct ClipboardChip: View {
     }
 
     private var chip: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: "doc.on.clipboard")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ClipboardPolicy.Copy.chipTitle(mac: mac))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.text)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(ClipboardPolicy.Copy.chipSubtitle(rightAway: pasteRightAway))
                     .font(.caption)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .layoutPriority(-1)
@@ -54,37 +54,33 @@ struct ClipboardChip: View {
             Button(action: { client.dismissClipboardChip() }) {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(.secondary)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ClipboardPolicy.Copy.dismiss)
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(Capsule(style: .continuous).fill(Palette.bar))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .floatingGlass(in: Capsule(style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
     private func noteView(_ note: ClipboardNote) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(note.warning ? Color.orange : Palette.accent)
+                .foregroundStyle(note.warning ? Color.orange : Color.accentColor)
                 .accessibilityHidden(true)
             Text(note.text)
-                .foregroundStyle(Palette.text)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.footnote)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Capsule(style: .continuous).fill(Palette.bar))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .floatingGlass(in: Capsule(style: .continuous))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(note.spoken)
@@ -107,7 +103,7 @@ struct ClipboardPasteButton: View {
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleAndIcon)
-        .tint(Palette.accent)
+        .tint(Color.accentColor)
         .accessibilityHint(ClipboardPolicy.Copy.pasteHint(mac: client.macName.isEmpty ? "the Mac" : client.macName,
                                                           device: StreamClient.deviceWord, rightAway: pasteRightAway))
     }

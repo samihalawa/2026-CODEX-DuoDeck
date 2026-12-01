@@ -5,10 +5,18 @@ import SwiftUI
 enum DuoDeckHostStyle {
     static let accent = Color(nsColor: NSColor(name: NSColor.Name("DuoDeckAccent")) { appearance in
         if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 167.0 / 255, green: 139.0 / 255, blue: 250.0 / 255, alpha: 1)   // violet 400
+            return NSColor(srgbRed: 196.0 / 255, green: 181.0 / 255, blue: 253.0 / 255, alpha: 1)   // #C4B5FD, one accent on every platform
         }
         return NSColor(srgbRed: 109.0 / 255, green: 40.0 / 255, blue: 217.0 / 255, alpha: 1)   // #6D28D9, the mark's violet
     })
+
+    /// Semantic status and muted colours (`M1`).
+    static let ok: Color = .green
+    static let warn: Color = .orange
+    static let danger: Color = .red
+    static let muted: Color = .secondary
+    /// dd-accent-soft: the plan badge's fill.
+    static let accentSoft = accent.opacity(0.14)
 
     /// Summary rows hide the standard model suffix. Details keep the complete stored name.
     static func deviceName(_ name: String) -> String {
@@ -18,9 +26,9 @@ enum DuoDeckHostStyle {
 
     static func statusColor(_ state: StatusGlyph.State) -> Color {
         switch state {
-        case .attention: .orange
-        case .streaming, .connected: .green
-        case .idle: .secondary
+        case .attention: warn
+        case .streaming, .connected: ok
+        case .idle: muted
         }
     }
 
@@ -41,8 +49,8 @@ struct StatusCard: View {
         VStack(alignment: .leading, spacing: 8) {
             if let name = presentation.advertisedName {
                 Text(name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(DuoDeckHostStyle.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -55,8 +63,8 @@ struct StatusCard: View {
             }
             if let subtitle = presentation.subtitle {
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(DuoDeckHostStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let source = presentation.source { DuoDeckStatusRow(row: source, showDetails: false) }
@@ -96,12 +104,34 @@ struct DuoDeckStatusRow: View {
                     .truncationMode(.middle)
                 if let detail = showDetails ? row.detail : row.issue {
                     Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(!showDetails && row.issue != nil ? Color.orange : Color.secondary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(!showDetails && row.issue != nil ? DuoDeckHostStyle.warn : DuoDeckHostStyle.muted)
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
+    }
+}
+
+/// The plan in a capsule: DuoDeck Pro in the accent on its soft fill, Free muted (components/StatusBadge).
+/// `feature`: the badge a DuoDeck Pro feature carries, a lock while the plan is Free, a checkmark once Pro.
+struct PlanBadge: View {
+    let pro: Bool
+    var feature = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if feature {
+                Image(systemName: pro ? "checkmark" : "lock.fill").font(.system(size: 9, weight: .bold)).accessibilityHidden(true)
+            }
+            Text(feature || pro ? "DuoDeck Pro" : "Free")
+        }
+        .font(.caption.weight(.semibold))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .foregroundStyle(feature || pro ? DuoDeckHostStyle.accent : DuoDeckHostStyle.muted)
+        .background(feature || pro ? DuoDeckHostStyle.accentSoft : Color.secondary.opacity(0.14), in: Capsule())
+        .accessibilityLabel(feature ? (pro ? "Included in DuoDeck Pro" : "Needs DuoDeck Pro") : (pro ? "DuoDeck Pro" : "Free"))
     }
 }

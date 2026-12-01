@@ -103,7 +103,7 @@ package struct HostConfig: Equatable, Sendable {
     /// otherwise. Share clipboard with devices on (2026-10-14): each device has its own switch too.
     /// Send Audio off here; DuoDeck.app's is on since 2026-10-27
     /// (`app`).
-    package static let standard = HostConfig(maxFPS: 120, captureScale: 2, bitrate: 15_000_000,
+    package static let standard = HostConfig(maxFPS: 60, captureScale: 1, bitrate: 15_000_000,
                                              awayBitrate: 4_000_000, awayCaptureScale: 1,
                                              prioritizeSpeed: false, virtualDisplay: false, directWireless: false,
                                              remoteAccess: false, remotePort: 7455, internetAccess: false,

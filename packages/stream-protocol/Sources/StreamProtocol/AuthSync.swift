@@ -57,10 +57,52 @@ public struct MegawebsAppEntitlement: Codable, Sendable, Equatable {
     public var features: [String: Bool]
 }
 
+public struct MegawebsDevice: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { deviceId }
+    public var appId: String?
+    public var deviceId: String
+    public var deviceName: String
+    public var platform: String
+    public var fingerprint: String?
+    public var lastSeenAt: String?
+    public var createdAt: String?
+
+    public init(
+        appId: String? = nil,
+        deviceId: String,
+        deviceName: String,
+        platform: String,
+        fingerprint: String? = nil,
+        lastSeenAt: String? = nil,
+        createdAt: String? = nil
+    ) {
+        self.appId = appId
+        self.deviceId = deviceId
+        self.deviceName = deviceName
+        self.platform = platform
+        self.fingerprint = fingerprint
+        self.lastSeenAt = lastSeenAt
+        self.createdAt = createdAt
+    }
+}
+
 public struct MegawebsMeResponse: Codable, Sendable, Equatable {
     public var authenticated: Bool
     public var user: MegawebsUser?
     public var app: MegawebsAppEntitlement?
+    public var devices: [MegawebsDevice]?
+}
+
+public struct MegawebsDevicesResponse: Codable, Sendable, Equatable {
+    public var devices: [MegawebsDevice]
+}
+
+public struct MegawebsDeviceUpsertResponse: Codable, Sendable, Equatable {
+    public var device: MegawebsDevice
+}
+
+public struct MegawebsRevokeDeviceResponse: Codable, Sendable, Equatable {
+    public var revoked: Bool
 }
 
 public struct MegawebsTokenResponse: Codable, Sendable, Equatable {
@@ -92,11 +134,26 @@ public struct MegawebsAccountState: Sendable, Equatable {
     }
 }
 
-/// Lightweight, zero-dependency client for auth.megawebs.com (PKCE, /v1/me, Mac device handoff, Keychain).
+/// Capabilities supported by the auth.megawebs.com service build.
+public struct MegawebsAuthCapabilities: Sendable, Equatable {
+    public let devicesEndpoint: Bool
+    public let deleteAccountEndpoint: Bool
+    /// auth.megawebs.com currently has no cloud /v1/saved-macs sync endpoint; saved Macs remain per-account local.
+    public let cloudMacSync: Bool
+
+    public static let live = MegawebsAuthCapabilities(
+        devicesEndpoint: true,
+        deleteAccountEndpoint: true,
+        cloudMacSync: false
+    )
+}
+
+/// Lightweight, zero-dependency client for auth.megawebs.com (PKCE, /v1/me, /v1/devices, Mac device handoff, Keychain).
 public enum MegawebsAuthClient {
     public static let defaultBaseURL = URL(string: "https://auth.megawebs.com")!
     public static let appID = "duodeck"
     public static let redirectURI = "duodeck://auth"
+    public static let capabilities = MegawebsAuthCapabilities.live
 
     public struct PKCEPair: Sendable {
         public let verifier: String
@@ -207,6 +264,95 @@ public enum MegawebsAuthClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         _ = try? await URLSession.shared.data(for: req)
+    }
+
+    public static func fetchDevices(
+        baseURL: URL = defaultBaseURL,
+        token: String
+    ) async throws -> [MegawebsDevice] {
+        var components = URLComponents(url: baseURL.appendingPathComponent("v1/devices"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "app", value: appID)]
+        var req = URLRequest(url: components.url!)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 10
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AuthClientError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return try JSONDecoder().decode(MegawebsDevicesResponse.self, from: data).devices
+    }
+
+    @discardableResult
+    public static func registerDevice(
+        baseURL: URL = defaultBaseURL,
+        token: String,
+        deviceId: String,
+        deviceName: String,
+        platform: String,
+        fingerprint: String? = nil
+    ) async throws -> MegawebsDevice {
+        let escaped = deviceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? deviceId
+        let url = baseURL.appendingPathComponent("v1/devices").appendingPathComponent(escaped)
+        var body: [String: String] = [
+            "appId": appID,
+            "deviceName": deviceName,
+            "platform": platform,
+        ]
+        if let fingerprint, !fingerprint.isEmpty {
+            body["fingerprint"] = fingerprint
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "PUT"
+        req.timeoutInterval = 10
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AuthClientError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return try JSONDecoder().decode(MegawebsDeviceUpsertResponse.self, from: data).device
+    }
+
+    @discardableResult
+    public static func revokeDevice(
+        baseURL: URL = defaultBaseURL,
+        token: String,
+        deviceId: String
+    ) async throws -> Bool {
+        let escaped = deviceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? deviceId
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent("v1/devices").appendingPathComponent(escaped),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [URLQueryItem(name: "app", value: appID)]
+        var req = URLRequest(url: components.url!)
+        req.httpMethod = "DELETE"
+        req.timeoutInterval = 10
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AuthClientError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return try JSONDecoder().decode(MegawebsRevokeDeviceResponse.self, from: data).revoked
+    }
+
+    public static func deleteAccount(baseURL: URL = defaultBaseURL, token: String) async throws {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/auth/delete-user"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 12
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = Data("{}".utf8)
+        let (_, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AuthClientError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
     }
 
     private static func postJSON<T: Decodable>(url: URL, body: [String: String], token: String?) async throws -> T {

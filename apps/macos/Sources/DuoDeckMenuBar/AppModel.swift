@@ -33,7 +33,9 @@ final class AppModel {
 
     /// Unified Megawebs Account state (auth.megawebs.com) — synced automatically from iPhone or via Sign In.
     private(set) var account: MegawebsAccountState?
+    private(set) var accountDevices: [MegawebsDevice] = []
     private(set) var authWorking = false
+    private(set) var authDeleting = false
     private(set) var authError: String?
     var isPro: Bool { account?.isPro ?? false }
     @ObservationIgnored private var authPresentationProvider: MacAuthPresentationProvider?
@@ -461,13 +463,45 @@ final class AppModel {
             let me = try await MegawebsAuthClient.fetchMe(token: token)
             if me.authenticated, let user = me.user, let app = me.app {
                 account = MegawebsAccountState(user: user, entitlement: app)
+                accountDevices = me.devices ?? []
                 authError = nil
+                await registerAndFetchAccountDevices(token: token)
             } else {
                 MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
                 account = nil
+                accountDevices = []
             }
         } catch {
             // Keep cached state on transient offline errors
+        }
+    }
+
+    private func registerAndFetchAccountDevices(token: String) async {
+        guard MegawebsAuthClient.capabilities.devicesEndpoint else { return }
+        let deviceId = coordinator?.remote?.identity?.macID ?? (Host.current().localizedName ?? "mac")
+        let deviceName = Host.current().localizedName ?? "Mac"
+        let fp = coordinator?.remote?.identity.map { Base64URL.encode($0.fingerprint) }
+        _ = try? await MegawebsAuthClient.registerDevice(
+            token: token,
+            deviceId: deviceId,
+            deviceName: deviceName,
+            platform: "macos",
+            fingerprint: fp
+        )
+        if let list = try? await MegawebsAuthClient.fetchDevices(token: token) {
+            accountDevices = list
+        }
+    }
+
+    func revokeAccountDevice(_ deviceId: String) async {
+        guard let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService),
+              MegawebsAuthClient.capabilities.devicesEndpoint else { return }
+        do {
+            if try await MegawebsAuthClient.revokeDevice(token: token, deviceId: deviceId) {
+                accountDevices.removeAll { $0.deviceId == deviceId }
+            }
+        } catch {
+            authError = "Could not remove device."
         }
     }
 
@@ -497,6 +531,7 @@ final class AppModel {
                     MegawebsAuthClient.saveToken(tokenRes.accessToken, service: Self.authKeychainService)
                     self.account = MegawebsAccountState(user: tokenRes.user, entitlement: tokenRes.app)
                     self.authError = nil
+                    await self.registerAndFetchAccountDevices(token: tokenRes.accessToken)
                     print("Account synced automatically from iPhone (\(tokenRes.user.email), tier: \(tokenRes.app.tier))")
                 } catch {
                     self.authError = "Could not sync account from iPhone."
@@ -511,7 +546,7 @@ final class AppModel {
         }
     }
 
-    func signInOnMac() {
+    func signInOnMac(ephemeral: Bool = false) {
         let pkce = MegawebsAuthClient.makePKCE()
         let url = MegawebsAuthClient.authorizeURL(pkce: pkce)
         let provider = MacAuthPresentationProvider()
@@ -526,9 +561,17 @@ final class AppModel {
                     self.authWorking = false
                     self.authPresentationProvider = nil
                 }
-                guard error == nil, let callbackURL,
+                if let error {
+                    let ns = error as NSError
+                    if !(ns.domain == ASWebAuthenticationSessionErrorDomain && ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue) {
+                        self.authError = "Sign in could not complete. Try again."
+                    }
+                    return
+                }
+                guard let callbackURL,
                       let items = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems,
                       let code = items.first(where: { $0.name == "code" })?.value else {
+                    self.authError = "Sign in could not complete. Try again."
                     return
                 }
                 do {
@@ -536,23 +579,48 @@ final class AppModel {
                     MegawebsAuthClient.saveToken(tokenRes.accessToken, service: Self.authKeychainService)
                     self.account = MegawebsAccountState(user: tokenRes.user, entitlement: tokenRes.app)
                     self.authError = nil
+                    await self.registerAndFetchAccountDevices(token: tokenRes.accessToken)
                 } catch {
-                    self.authError = "Sign in could not complete."
+                    self.authError = "Sign in could not complete. Try again."
                 }
             }
         }
         session.presentationContextProvider = provider
-        session.prefersEphemeralWebBrowserSession = false
+        session.prefersEphemeralWebBrowserSession = ephemeral
         session.start()
+    }
+
+    func switchAccountOnMac() {
+        signInOnMac(ephemeral: true)
     }
 
     func signOutOnMac() {
         let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService)
         MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
         account = nil
+        accountDevices = []
         authError = nil
         if let token {
             Task { await MegawebsAuthClient.signOut(token: token) }
+        }
+    }
+
+    func deleteAccountOnMac() async {
+        guard let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService),
+              MegawebsAuthClient.capabilities.deleteAccountEndpoint else {
+            authError = "Account deletion is unavailable right now."
+            return
+        }
+        authDeleting = true
+        authError = nil
+        defer { authDeleting = false }
+        do {
+            try await MegawebsAuthClient.deleteAccount(token: token)
+            MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
+            account = nil
+            accountDevices = []
+        } catch {
+            authError = "Could not delete account. Please sign in again and retry."
         }
     }
 }

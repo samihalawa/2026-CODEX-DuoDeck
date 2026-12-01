@@ -409,7 +409,7 @@ enum DebugHooks {
         for route: SettingsTab in [.virtualDisplay, .permissions, .remoteAccess] {
             for (name, appearance) in appearances {
                 render(AdvancedPane(model: model, settings: model.settings, previewTab: route)
-                        .formStyle(.grouped).frame(width: 560).tint(DuoDeckHostStyle.accent)
+                        .formStyle(.grouped).frame(width: 560)
                         .background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: out.appendingPathComponent("pane-advanced-\(route.rawValue)-\(name).png"))
             }
@@ -420,7 +420,6 @@ enum DebugHooks {
                                    requirePairingProblem: nil, actions: DevicesPane.Actions(), now: previewNow)
                 .formStyle(.grouped)
                 .frame(width: 520)
-                .tint(DuoDeckHostStyle.accent)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
                 render(pane, appearance: appearance, to: out.appendingPathComponent("pane-devices-\(sample.name)-\(name).png"))
@@ -438,7 +437,6 @@ enum DebugHooks {
             let section = Form { FirewallSection(verdict: verdict) }
                 .formStyle(.grouped)
                 .frame(width: 520)
-                .tint(DuoDeckHostStyle.accent)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
                 render(section, appearance: appearance, to: out.appendingPathComponent("pane-firewall-\(sampleName)-\(name).png"))
@@ -454,7 +452,6 @@ enum DebugHooks {
             let section = Form { ClipboardSection(shareClipboard: .constant(on), access: access) }
                 .formStyle(.grouped)
                 .frame(width: 520)
-                .tint(DuoDeckHostStyle.accent)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
                 render(section, appearance: appearance, to: out.appendingPathComponent("pane-clipboard-\(sampleName)-\(name).png"))
@@ -464,7 +461,6 @@ enum DebugHooks {
             let section = Form { UpdatesSection(pane: sample.pane, automatic: .constant(sample.automatic)) }
                 .formStyle(.grouped)
                 .frame(width: 520)
-                .tint(DuoDeckHostStyle.accent)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
                 render(section, appearance: appearance, to: out.appendingPathComponent("pane-updates-\(sample.name)-\(name).png"))
@@ -476,7 +472,6 @@ enum DebugHooks {
                                         addressName: sample.status.addressName, actions: RemoteAccessPane.Actions())
                 .formStyle(.grouped)
                 .frame(width: 520)
-                .tint(DuoDeckHostStyle.accent)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
                 render(pane, appearance: appearance, to: out.appendingPathComponent("pane-remote-\(sample.name)-\(name).png"))
@@ -529,7 +524,7 @@ enum DebugHooks {
                     render(GeneralPane(model: model, settings: model.settings, previewUpdates: neverChecked,
                                        previewClipboardAccess: .allowed, previewPresentation: p,
                                        previewAllPermissionsGranted: sample.permissions.screenRecording && sample.permissions.accessibility)
-                            .formStyle(.grouped).frame(width: 560).tint(DuoDeckHostStyle.accent)
+                            .formStyle(.grouped).frame(width: 560)
                             .background(Color(nsColor: .windowBackgroundColor)),
                            appearance: appearance, to: out.appendingPathComponent("pane-general-\(sample.name)-\(name).png"))
                 }

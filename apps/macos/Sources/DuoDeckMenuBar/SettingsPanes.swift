@@ -34,7 +34,6 @@ struct SettingsPane: View {
             .formStyle(.grouped)
         }
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
-        .tint(DuoDeckHostStyle.accent)
         // Permissions and the login item change behind DuoDeck's back, in System Settings. Re-read
         // them once a second, only while this tab is on screen, and when DuoDeck becomes active; an
         // idle DuoDeck with Settings closed wakes for nothing. The Devices and Remote Access panes
@@ -78,7 +77,7 @@ struct Warning: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(.orange)
+            .foregroundStyle(DuoDeckHostStyle.warn)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -106,7 +105,7 @@ struct FirewallSection: View {
                 LabeledContent {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DuoDeckHostStyle.warn)
                         if let command {
                             Button(copied ? "Copied" : "Copy") { copy(command) }
                                 .help("Copies the command, to paste into Terminal")
@@ -201,7 +200,7 @@ struct UpdatesSection: View {
                 }
             } label: {
                 Text(pane.line)
-                    .foregroundStyle(pane.failed ? Color.orange : Color.primary)
+                    .foregroundStyle(pane.failed ? DuoDeckHostStyle.warn : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // VoiceOver hears Check Now's result, which arrives after the click.
@@ -226,11 +225,7 @@ struct VirtualDisplayPane: View {
         Form {
             Section {
                 LabeledContent("Plan") {
-                    Text(model.isPro ? "DuoDeck Pro" : "Free")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(model.isPro ? Color.purple.opacity(0.18) : Color.secondary.opacity(0.14), in: Capsule())
+                    PlanBadge(pro: model.isPro)
                 }
             }
             Section {
@@ -402,11 +397,11 @@ private struct PermissionRow: View {
         LabeledContent {
             if allowed {
                 Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(DuoDeckHostStyle.ok)
             } else {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DuoDeckHostStyle.warn)
                     Button(button, action: action)
                 }
             }
