@@ -642,22 +642,6 @@ struct PortraitStreamScreen: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Toggle(isOn: Binding(
-                        get: { duoDeckShortcutsVisible },
-                        set: { value in
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                duoDeckShortcutsVisible = value
-                            }
-                        }
-                    )) {
-                        Label("Shortcuts", systemImage: duoDeckShortcutsVisible ? "command.square.fill" : "command.square")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .toggleStyle(.button)
-                    .buttonBorderShape(.capsule)
-                    .tint(Color.accentColor)
-                    .frame(minHeight: ControlSize.hit)
-                    .accessibilityLabel(duoDeckShortcutsVisible ? "Hide shortcuts bar" : "Show shortcuts bar")
                 }
             }
             if metrics.phone && keyboardShown {
@@ -1654,14 +1638,21 @@ struct DuoDeckShortcutsMenu: View {
     @Binding var latched: KeyModifiers
     @AppStorage("DuoDeck.shortcutPreset") private var preset = "editing"
     @AppStorage("DuoDeck.haptics") private var haptics = true
+    /// The shortcut row above the trackpad: switched here, in the one Shortcuts control of the bar
+    /// (it was a second "Shortcuts" button beside the Mac's name, and missing in the laptop pose).
+    @AppStorage("DuoDeck.shortcutsVisible") private var rowVisible = false
     @State private var controlDecksOpen = false
 
     var body: some View {
         let group = DuoDeckShortcutPreset(rawValue: preset) ?? .editing
         Menu {
+            Toggle(isOn: $rowVisible.animation(.spring(response: 0.28, dampingFraction: 0.85))) {
+                Label("Show Shortcut Row", systemImage: "command.square")
+            }
             Picker("Shortcut group", selection: $preset) {
                 ForEach(DuoDeckShortcutPreset.allCases) { Text($0.title).tag($0.rawValue) }
             }
+            .pickerStyle(.menu)
             Divider()
             ForEach(group.shortcuts) { shortcut in
                 Button {
@@ -1674,7 +1665,8 @@ struct DuoDeckShortcutsMenu: View {
             Divider()
             Button {
                 latched = []
-                controlDecksOpen = true
+                // Once the menu has gone: a sheet asked for while it is still closing never shows.
+                DispatchQueue.main.async { controlDecksOpen = true }
             } label: {
                 Label("My control decks", systemImage: "square.grid.2x2")
             }
@@ -1685,8 +1677,13 @@ struct DuoDeckShortcutsMenu: View {
             StreamControlLabel(title: "Shortcuts", symbol: "command")
         }
         .accessibilityLabel("Mac shortcuts")
-        .sheet(isPresented: $controlDecksOpen) {
-            DuoDeckControlDecksView(client: client)
+        // The sheet hangs on a view of its own behind the button, never on the Menu: presented from
+        // the Menu itself, "My control decks" did nothing (the menu's closing dropped it).
+        .background {
+            Color.clear
+                .sheet(isPresented: $controlDecksOpen) {
+                    DuoDeckControlDecksView(client: client)
+                }
         }
     }
 
