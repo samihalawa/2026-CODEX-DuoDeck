@@ -7,15 +7,6 @@ import UIKit
 // PointerPresence.swift, TrackpadGestures.swift and KeyChords.swift are compiled in whole where the
 // sources have them.
 
-enum Palette {
-    static let trackpad = Color(red: 0.06, green: 0.07, blue: 0.08)
-    static let muted = Color.gray
-    static let onDeckMuted = Color.gray
-    static let keyEdge = Color.gray
-    static let armed = Color.orange
-    static let armedSoft = Color.orange.opacity(0.18)
-}
-
 enum HEVCDisplayView {
     /// Aspect-fit, as the real one draws the video.
     static func videoRect(in bounds: CGRect, videoSize: CGSize) -> CGRect {

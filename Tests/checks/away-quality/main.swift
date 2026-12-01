@@ -29,8 +29,9 @@ let standard = HostConfig.standard
 
 eq(standard.awayBitrate, 4_000_000, "standard: away at Low")
 eq(standard.awayCaptureScale, 1, "standard: away at Standard")
+eq(standard.maxFPS, 60, "standard: home at 60 fps (Balanced)")
 eq(standard.bitrate, 15_000_000, "standard: home at Balanced, as before")
-eq(standard.captureScale, 2, "standard: home at Retina, as before")
+eq(standard.captureScale, 1, "standard: home at Standard (Balanced)")
 check(standard.validated() == standard, "standard is valid as it is")
 
 do {
@@ -68,8 +69,8 @@ do {
     to.awayBitrate = 8_000_000; to.awayCaptureScale = 2
     eq(from.changes(to: to), "away bitrate 15 → 8 Mbps per 60 fps, away points → Retina", "changes: both (H9's line)")
     to = standard
-    to.bitrate = 8_000_000; to.captureScale = 1; to.awayBitrate = 15_000_000; to.awayCaptureScale = 2
-    eq(standard.changes(to: to), "bitrate 15 → 8 Mbps per 60 fps, Retina → points, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina",
+    to.bitrate = 8_000_000; to.captureScale = 2; to.awayBitrate = 15_000_000; to.awayCaptureScale = 2
+    eq(standard.changes(to: to), "bitrate 15 → 8 Mbps per 60 fps, points → Retina, away bitrate 4 → 15 Mbps per 60 fps, away points → Retina",
        "changes: the home pair, then the away pair")
     to = standard
     to.awayBitrate = 8_500_000
@@ -271,10 +272,10 @@ do {
     var c = standard
     c.bitrate = 40_000_000
     eq(AwayPolicy.awayLine(c),
-       "Away from home: every connected device is away; streaming at Low · Standard (4 Mbps per 60 fps, points). The home quality stays Pro · Retina.",
+       "Away from home: every connected device is away; streaming at Low · Standard (4 Mbps per 60 fps, points). The home quality stays Pro · Standard.",
        "the away line")
     eq(AwayPolicy.homeLine(c, endpoint: "fe80::1c2d:3e4f:5a6b:7c8d%en0.51447"),
-       "Home quality again: a device connected at home (fe80::1c2d:3e4f:5a6b:7c8d%en0.51447); streaming at Pro · Retina.",
+       "Home quality again: a device connected at home (fe80::1c2d:3e4f:5a6b:7c8d%en0.51447); streaming at Pro · Standard.",
        "the home line")
     c.awayBitrate = 25_000_000; c.awayCaptureScale = 2; c.bitrate = 12_000_000; c.captureScale = 1
     eq(AwayPolicy.awayLine(c),
