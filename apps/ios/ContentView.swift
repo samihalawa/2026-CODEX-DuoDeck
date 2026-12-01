@@ -1113,6 +1113,10 @@ struct ConnectScreen: View {
             // Open sideways: two pages around the fold; flat, iOS reports none, so around the crease.
             let pageBand = fold.verticalBand ?? (pose == .flatLandscape ? DuoPosture.standInFold(geo.size) : nil)
             let halfBand = pageBand == nil ? fold.horizontalBand : nil
+            // No hinge, but as roomy as the inner display (an iPad, a wide window): the same two pages,
+            // the list beside what was opened, never one phone column (layouts.md, "Two halves").
+            let wide = pageBand == nil && halfBand == nil && geo.size.width >= Self.widePagesMinWidth
+                && geo.size.height >= DuoLayout.outerMaxHeight
             Group {
                 if let band = pageBand {
                     HStack(spacing: 0) {
@@ -1122,6 +1126,14 @@ struct ConnectScreen: View {
                         Color.clear.frame(width: band.width)
                         trailingPage
                             .padding(.leading, ControlSize.foldClearance)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else if wide {
+                    HStack(spacing: 0) {
+                        NavigationStack { macList(actions: true, rotated: false).modifier(MacsBar(title: "Macs", large: true, add: nil)) }
+                            .frame(width: min(420, (geo.size.width * 0.42).rounded()))
+                        Divider().ignoresSafeArea()
+                        trailingPage
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else if let band = halfBand {
@@ -1147,7 +1159,7 @@ struct ConnectScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .onChange(of: pageBand != nil || halfBand != nil, initial: true) { _, now in panes = now }
+            .onChange(of: pageBand != nil || halfBand != nil || wide, initial: true) { _, now in panes = now }
             .onChange(of: pose == .laptop, initial: true) { _, now in laptop = now }
             .duoLog(posture, size: geo.size, screen: "connect screen")
         }
@@ -1204,6 +1216,10 @@ struct ConnectScreen: View {
         }
         .onChange(of: client.status) { _, line in announce(line) }
     }
+
+    /// The least width at which a display without a hinge shows the list and the opened page side by
+    /// side (an iPad upright is 744 pt or more; every iPhone and the Duo's cover are narrower).
+    private static let widePagesMinWidth: CGFloat = 700
 
     /// Add Mac, or the code a tapped Mac shows: the sheet's contents, and on the open Duo the pane's.
     private var pairingPane: some View {
@@ -1277,11 +1293,15 @@ struct ConnectScreen: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// The Macs list shows the set-up steps inline (empty, past the first seconds, one upright page).
+    private var inlineStepsShown: Bool { client.macs.isEmpty && !searchingAtLaunch && !panes }
+
     /// One section: Set up your Mac, Get DuoDeck Host, Account.
     private var helpSection: some View {
         Section {
             NavigationLink { setupHelp } label: {
-                Label("Set up your Mac", systemImage: "questionmark.circle")
+                // Under the inline steps (an empty list on one page) the row is the rest of the help.
+                Label(inlineStepsShown ? "More help" : "Set up your Mac", systemImage: "questionmark.circle")
             }
             Link(destination: DuoDeckLinks.download) {
                 Label("Get DuoDeck Host", systemImage: "arrow.down.circle")
@@ -1388,7 +1408,8 @@ struct ConnectScreen: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                if !rotated {
+                // The steps once: the trailing page (IdlePane) already shows them where there are two.
+                if !rotated, !panes {
                     inlineSetupStepsSection
                 }
             } else {
@@ -1415,9 +1436,6 @@ struct ConnectScreen: View {
     private var inlineSetupStepsSection: some View {
         Section {
             setupStepsRows
-            Link(destination: DuoDeckLinks.download) {
-                Label("Get DuoDeck Host", systemImage: "arrow.down.circle")
-            }
         } header: {
             Text("Set up your Mac")
         }
