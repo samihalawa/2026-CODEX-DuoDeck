@@ -230,6 +230,24 @@ select {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
+}
+
+/* The header is one row: its labels never wrap; links that do not fit beside the actions drop out
+   whole, last first (a wrapped link lands on a clipped second line), so nothing is pushed off the edge. */
+.nav-links a,
+.nav-actions .btn {
+  white-space: nowrap;
+}
+
+.nav-links {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 39px;
+  overflow: hidden;
+  overflow: clip;
 }
 
 .btn {
