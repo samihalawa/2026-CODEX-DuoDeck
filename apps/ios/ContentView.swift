@@ -1358,12 +1358,12 @@ struct ConnectScreen: View {
             }
             if client.macs.isEmpty && searchingAtLaunch {
                 Section {
-                    ContentUnavailableView {
-                        Label("Looking for your Macs…", systemImage: "laptopcomputer")
-                    } description: {
-                        ProgressView().padding(.top, Space.s2)
+                    HStack(spacing: Space.s2) {
+                        ProgressView()
+                        Text("Looking for your Macs…")
+                            .foregroundStyle(.secondary)
                     }
-                    .listRowBackground(Color.clear)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if client.macs.isEmpty {
                 Section {
@@ -1405,8 +1405,6 @@ struct ConnectScreen: View {
             if actions { helpSection }
         }
         .listStyle(.insetGrouped)
-        .animation(.snappy(duration: 0.3), value: client.macs.map(\.id))
-        .animation(.snappy(duration: 0.3), value: searchingAtLaunch)
         .task {
             try? await Task.sleep(for: .seconds(DiscoveryPolicy.networkFirst))
             searchingAtLaunch = false
