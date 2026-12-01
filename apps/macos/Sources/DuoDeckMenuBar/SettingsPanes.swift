@@ -34,7 +34,6 @@ struct SettingsPane: View {
             .formStyle(.grouped)
         }
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
-        .tint(DuoDeckHostStyle.accent)
         // Permissions and the login item change behind DuoDeck's back, in System Settings. Re-read
         // them once a second, only while this tab is on screen, and when DuoDeck becomes active; an
         // idle DuoDeck with Settings closed wakes for nothing. The Devices and Remote Access panes

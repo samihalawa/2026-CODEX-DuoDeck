@@ -273,7 +273,7 @@ final class StreamClient: ObservableObject {
     @Published private(set) var awaitingPicture = false
     @Published private(set) var retryingPicture = false
     private var hostCaptureIssue: CaptureIssue?
-    private var hasVideoPicture = false
+    @Published private(set) var hasVideoPicture = false
     private var captureWasLocked = false
     private var lastRequestedVideoSource: StreamSource = .desktop
     private var firstPictureRecovery = FirstPictureRecovery()
@@ -294,8 +294,15 @@ final class StreamClient: ObservableObject {
     @Published var settingsRefusals = 0
     /// Unified Megawebs Account state (auth.megawebs.com) — optional; local mode is always free.
     @Published var account: MegawebsAccountState?
+    @Published var accountDevices: [MegawebsDevice] = []
     @Published var authWorking = false
+    @Published var authDeleting = false
     @Published var authError: String?
+    /// Active manual connect attempt / last dial failure surfaced in IdlePane (`E6`).
+    @Published var activeConnectMacID: String?
+    @Published var activeConnectMacName: String?
+    @Published var dialFailureMessage: String?
+    @Published var dialFailureMacID: String?
     var isPro: Bool { account?.isPro ?? false }
     var authSyncedKey: String?
     var authPresentationProvider: AnyObject?
@@ -1779,6 +1786,10 @@ final class StreamClient: ObservableObject {
     /// the saved Mac's addresses through the remote door. At home the row's door decides the rest
     /// (`dial`): a pinned session, the ask, a session on an open door, a plain one, or nothing.
     func connect(to mac: FoundMac) {
+        activeConnectMacID = mac.macID ?? mac.savedID ?? mac.id
+        activeConnectMacName = mac.name
+        dialFailureMessage = nil
+        dialFailureMacID = nil
         #if DEBUG
         if mockDiscovery {
             switch mac.route {
@@ -2110,6 +2121,10 @@ final class StreamClient: ObservableObject {
         // home card never comes back for it with the connect screen.
         cancelHomeAsk(idleStatus: false)
         connected = true
+        activeConnectMacID = nil
+        activeConnectMacName = nil
+        dialFailureMessage = nil
+        dialFailureMacID = nil
         askedNearby = false
         connectedAt = Date()
         pinRefusedRows = []
@@ -3732,6 +3747,8 @@ final class StreamClient: ObservableObject {
         forgetViewport()
         cursorShape = nil
         connected = false
+        activeConnectMacID = nil
+        activeConnectMacName = nil
         pictureGeneration &+= 1
         firstPictureRecovery = FirstPictureRecovery()
         firstPictureWork?.cancel(); firstPictureWork = nil

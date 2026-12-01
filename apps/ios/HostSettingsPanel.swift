@@ -75,19 +75,19 @@ struct HostSettingsPanel: View {
                     LabeledContent("Connected to", value: mac)
                     if let why = client.lockWhy {
                         Text(LockedMac.line(mac: client.macName, why: why))
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 if let issue = client.captureIssue, client.lockWhy == nil {
                     Section("Screen sharing") {
                         Text(issue.title).font(.headline)
-                        Text(issue.detail).foregroundStyle(Palette.muted)
+                        Text(issue.detail).foregroundStyle(.secondary)
                         Button("Retry picture") { client.retryPicture() }
                             .disabled(client.retryingPicture)
                     }
                 }
                 if let problem = client.settingsProblem {
-                    Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
+                    Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                 }
                 Section {
                     NavigationLink {
@@ -128,7 +128,7 @@ struct HostSettingsPanel: View {
                 Section {
                     Button(role: .destructive) { client.disconnect() } label: {
                         Label("Disconnect", systemImage: "rectangle.portrait.and.arrow.right")
-                            .foregroundStyle(Palette.danger)
+                            .foregroundStyle(.red)
                     }
                     .accessibilityLabel("Disconnect from \(mac)")
                 }
@@ -141,7 +141,6 @@ struct HostSettingsPanel: View {
                 }
             }
         }
-        .tint(Palette.accent)
         .accessibilityAction(.escape, close)
         .background(EscapeKey(action: close))
         .sensoryFeedback(.warning, trigger: client.settingsRefusals)
@@ -224,7 +223,7 @@ struct HostSettingsPanel: View {
                             .id(Self.muteID)
                     }
                     if send == true, let note = state.audioNote {
-                        Text(note).font(.footnote).foregroundStyle(Palette.warn)
+                        Text(note).font(.footnote).foregroundStyle(.orange)
                     }
                 } header: {
                     Text("Sound")
@@ -234,7 +233,7 @@ struct HostSettingsPanel: View {
                 if state.softwareEncoder {
                     Section {
                         Text("\(mac)’s hardware encoder is busy or not responding. Streaming is limited to 60 fps at Standard resolution for now.")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 if let callout = AwayCopy.callout(link: state.link, away: state.away, mac: mac) {
@@ -308,7 +307,7 @@ struct HostSettingsPanel: View {
             }
             Section("Open source") {
                 Text("DuoDeck includes the DuoDeck streaming and remote-input engine, originally developed by samihalawa under Apache License 2.0.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.footnote).foregroundStyle(.secondary)
                 Link("DuoDeck source and attribution", destination: URL(string: "https://github.com/samihalawa/2026-CODEX-DuoDeck")!)
                 Link("DuoDeck license", destination: URL(string: "https://github.com/samihalawa/2026-CODEX-DuoDeck/blob/main/LICENSE")!)
             }
@@ -387,10 +386,10 @@ struct HostSettingsPanel: View {
                 Text(state.virtualDisplayNote ?? "Keeps the selected window updating when other windows cover it on your Mac. Changing this briefly restarts the stream.")
             }
             if let note = AwayCopy.footnote(state.away, mac: mac, remoteAccessOn: client.macInfo?.remoteAccess == true) {
-                Section { Text(note).font(.footnote).foregroundStyle(Palette.muted) }
+                Section { Text(note).font(.footnote).foregroundStyle(.secondary) }
             }
             if let problem = client.settingsProblem {
-                Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
+                Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }
         } else {
             settingsAvailability
@@ -425,14 +424,14 @@ struct HostSettingsPanel: View {
                     .accessibilityLabel(Self.spokenReadout(stream, route: client.route, remote: remoteRoute))
                     Toggle("Show readout on the picture", isOn: $showReadout)
                 } else {
-                    Text("No active stream").foregroundStyle(Palette.muted)
+                    Text("No active stream").foregroundStyle(.secondary)
                 }
                 if remoteRoute != nil {
                     LabeledContent("Round trip", value: Self.rttText(client.linkStats))
                 }
                 if !state.persistent {
                     Text("The command-line host keeps these settings until it quits.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Diagnostics")
@@ -451,7 +450,7 @@ struct HostSettingsPanel: View {
             } else {
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("Loading settings…").foregroundStyle(Palette.muted)
+                    Text("Loading settings…").foregroundStyle(.secondary)
                 }
             }
         }
@@ -484,20 +483,20 @@ struct HostSettingsPanel: View {
                     Label("Paired", systemImage: "checkmark.circle")
                     switch reach {
                     case .connected:
-                        if let r = remoteRoute { Text("Connected \(r.phrase).").font(.subheadline).foregroundStyle(Palette.muted) }
+                        if let r = remoteRoute { Text("Connected \(r.phrase).").font(.subheadline).foregroundStyle(.secondary) }
                     case .reaches:
                         Text("Away from home, DuoDeck reaches \(mac) \(Self.reach(info)).")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     case .turnOnRemoteAccess:
-                        Text(Self.turnOnRemoteAccess(mac)).font(.subheadline).foregroundStyle(Palette.muted)
+                        Text(Self.turnOnRemoteAccess(mac)).font(.subheadline).foregroundStyle(.secondary)
                     }
                 case .pairThisDevice(let atHome):
                     Button("Pair this \(device)…", action: pairThisDevice)
                     Text(atHome ? DiscoveryPolicy.HomeCopy.pairThisDeviceAtHome(mac: mac, device: device)
                                 : "Pair once to reach \(mac) through your VPN or the internet. Scan or enter the code shown on your Mac.")
-                        .font(.subheadline).foregroundStyle(Palette.muted)
+                        .font(.subheadline).foregroundStyle(.secondary)
                 case .turnOnRemoteAccess:
-                    Text(Self.turnOnRemoteAccess(mac)).font(.subheadline).foregroundStyle(Palette.muted)
+                    Text(Self.turnOnRemoteAccess(mac)).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
@@ -534,7 +533,7 @@ struct HostSettingsPanel: View {
                         .id(Self.clipboardRowsID)
                     if let note = client.clipboardNote {
                         Text(note.text).font(.footnote)
-                            .foregroundStyle(note.warning ? Palette.warn : Palette.muted)
+                            .foregroundStyle(note.warning ? Color.orange : .secondary)
                             .accessibilityHidden(true)
                     }
                 }
@@ -734,10 +733,10 @@ private struct BetaTag: View {
     var body: some View {
         Text("Beta")
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .overlay(Capsule().strokeBorder(Palette.muted.opacity(0.6), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1))
             .fixedSize()
             .accessibilityHidden(true)
     }
@@ -749,7 +748,7 @@ private struct RowTitle: View {
     let since: Double?
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).foregroundStyle(Palette.text)
+            Text(title).foregroundStyle(.primary)
             PendingSpinner(since: since)
         }
     }
@@ -782,15 +781,15 @@ private struct GestureRow: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 icon
-                Text(gesture).foregroundStyle(Palette.text)
+                Text(gesture).foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                Text(action).foregroundStyle(Palette.muted)
+                Text(action).foregroundStyle(.secondary)
             }
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 icon
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(gesture).foregroundStyle(Palette.text)
-                    Text(action).foregroundStyle(Palette.muted)
+                    Text(gesture).foregroundStyle(.primary)
+                    Text(action).foregroundStyle(.secondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -803,7 +802,7 @@ private struct GestureRow: View {
     }
     private var icon: some View {
         Image(systemName: symbol)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .frame(width: 24)
             .accessibilityHidden(true)
     }
@@ -872,12 +871,12 @@ private struct ThumbnailHoldRow: View {
         .rowFrame()
     }
 
-    private var title: some View { Text(ThumbnailHold.title).foregroundStyle(Palette.text) }
+    private var title: some View { Text(ThumbnailHold.title).foregroundStyle(.primary) }
 
     private var value: some View {
         Text(ThumbnailHold.valueText(seconds))
             .monospacedDigit()
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .fixedSize()
     }
 
@@ -917,12 +916,12 @@ private struct ClipboardPasteRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Text(title).foregroundStyle(Palette.text)
+                Text(title).foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 ClipboardPasteButton(client: client)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                Text(title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 ClipboardPasteButton(client: client)
             }
             .padding(.vertical, 8)
@@ -939,7 +938,7 @@ private struct PendingSpinner: View {
     @State private var shown = false
     var body: some View {
         ZStack {
-            if shown { ProgressView().controlSize(.small).tint(Palette.muted) }
+            if shown { ProgressView().controlSize(.small) }
         }
         .frame(width: shown ? nil : 0)
         .accessibilityHidden(true)
@@ -988,16 +987,16 @@ struct DiagnosticsTiles: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s2), GridItem(.flexible(), spacing: Space.s2)], spacing: Space.s2) {
             ForEach(tiles, id: \.title) { tile in
                 VStack(alignment: .leading, spacing: Space.s1) {
-                    Text(tile.title).font(.footnote).foregroundStyle(Palette.muted)
+                    Text(tile.title).font(.footnote).foregroundStyle(.secondary)
                     Text(tile.value)
                         .font(.system(.body, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(slow && tile.title == "Round trip" ? Palette.warn : Palette.text)
+                        .foregroundStyle(slow && tile.title == "Round trip" ? Color.orange : .primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
                 .padding(Space.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(slow && tile.title == "Round trip" ? Palette.warnSoft : Palette.bar,
+                .background(slow && tile.title == "Round trip" ? Color.orange.opacity(0.14) : Color(.secondarySystemGroupedBackground),
                             in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             }
         }
@@ -1005,7 +1004,7 @@ struct DiagnosticsTiles: View {
 }
 
 /// The readout over the picture (components/DiagnosticsHUD), in every build behind a switch in
-/// Settings › Advanced › Connection details: "58 fps · age 9 ms · rtt 7 ms · 3024×1898", amber
+/// Settings › Advanced › Connection details: "58 fps · age 9 ms · rtt 7 ms · 3024×1898", orange
 /// while the link is slow. It never takes a touch.
 struct DiagnosticsReadout: View {
     static let key = "DuoDeck.showReadout"
@@ -1020,11 +1019,17 @@ struct DiagnosticsReadout: View {
             let rtt = stats?.rtt.map { "\($0.median) ms" } ?? "–"
             Text("\(stats?.fps ?? 0) fps · age \(age) · rtt \(rtt) · \(size)")
                 .font(.system(size: 11, weight: .medium, design: .monospaced).monospacedDigit())
-                .foregroundStyle(client.slowLink ? Palette.onArmed : Palette.onDeck)
+                .foregroundStyle(client.slowLink ? .white : .primary)
                 .lineLimit(1)
                 .padding(.horizontal, Space.s2)
                 .padding(.vertical, Space.s1)
-                .background(client.slowLink ? Palette.armed : Color(hex: 0x161924, opacity: 0.72), in: Capsule(style: .continuous))
+                .background {
+                    if client.slowLink {
+                        Capsule(style: .continuous).fill(Color.orange)
+                    } else {
+                        Capsule(style: .continuous).fill(.ultraThinMaterial)
+                    }
+                }
                 .padding(Space.s2)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

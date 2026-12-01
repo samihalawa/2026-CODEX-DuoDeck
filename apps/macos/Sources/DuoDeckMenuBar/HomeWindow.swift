@@ -79,7 +79,6 @@ struct HomeView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .tint(DuoDeckHostStyle.accent)
         .frame(minWidth: 820, minHeight: 540)
         .onAppear { model.permissions.refresh() }
         .toolbar {
@@ -141,7 +140,13 @@ struct HomeView: View {
         } else if paired.isEmpty {
             FirstDeviceStage(appURL: Self.iosApp, canPair: presentation.canPair) { model.pairDevice() }
         } else {
-            WaitingStage(device: lastDevice)
+            WaitingStage(
+                device: lastDevice,
+                appearsAs: presentation.advertisedName,
+                paired: paired,
+                canPair: presentation.canPair,
+                pair: { model.pairDevice() }
+            )
         }
         ForEach(presentation.attention.filter { allGranted || !($0.action == .allowScreenRecording || $0.action == .allowAccessibility) }) { item in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -279,11 +284,55 @@ private struct Step: View {
     }
 }
 
-/// Paired before, nobody connected now.
+/// Paired before, nobody connected now (`E8`): instructions, appears-as name, paired devices, Pair action.
 private struct WaitingStage: View {
     let device: String
+    let appearsAs: String?
+    let paired: [PairedDeviceSummary]
+    let canPair: Bool
+    let pair: () -> Void
+
     var body: some View {
-        Text("Open DuoDeck on your \(device).").font(.title2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Open DuoDeck on your \(device).")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+
+            if let appearsAs, !appearsAs.isEmpty {
+                Label("Appears as \(appearsAs)", systemImage: "macbook")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !paired.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Paired devices")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(paired.prefix(5)) { item in
+                        HStack(spacing: 10) {
+                            Image(systemName: item.name.localizedCaseInsensitiveContains("ipad") ? "ipad" : "iphone")
+                                .foregroundStyle(.secondary)
+                            Text(DuoDeckHostStyle.deviceName(item.name))
+                                .font(.body)
+                            if let route = item.lastRoute, !route.isEmpty {
+                                Text("· \(route)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(action: pair) {
+                Text("Pair iPhone or iPad…").padding(.horizontal, 8)
+            }
+            .controlSize(.large)
+            .prominent()
+            .disabled(!canPair)
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+        }
     }
 }
 
@@ -434,9 +483,13 @@ private struct Caption: View {
     var body: some View { Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
 }
 
-private extension View {
-    /// Liquid Glass's prominent button on macOS 26, the bordered prominent one before it.
+extension View {
+    /// Liquid Glass's prominent button on macOS 26, the bordered prominent one before it (`M2`).
     @ViewBuilder func prominent() -> some View {
-        if #available(macOS 26.0, *) { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.borderedProminent) }
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glassProminent).tint(DuoDeckHostStyle.accent)
+        } else {
+            self.buttonStyle(.borderedProminent).tint(DuoDeckHostStyle.accent)
+        }
     }
 }

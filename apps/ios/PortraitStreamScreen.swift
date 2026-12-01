@@ -227,7 +227,7 @@ struct PortraitStreamScreen: View {
     @AppStorage("DuoDeck.portraitSplitOffset") private var savedSplitOffset: Double = 0
     @AppStorage("DuoDeck.lockViewportSize") private var lockViewportSize = false
     @GestureState private var splitDragDelta: CGFloat = 0
-    @State private var controlsSettingsOpen = false
+    @Binding var controlsSettingsOpen: Bool
     @Binding var drawerOpen: Bool
     @Binding var keyboardShown: Bool
     var keyboardSelected: Bool? = nil
@@ -303,7 +303,6 @@ struct PortraitStreamScreen: View {
         #endif
         .sheet(isPresented: $controlsSettingsOpen) {
             DuoDeckControlsSettings()
-                .appAppearance()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -329,7 +328,7 @@ struct PortraitStreamScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Windows")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.onDeckMuted)
+                        .foregroundStyle(Color.white.opacity(0.7))
                         .accessibilityAddTraits(.isHeader)
                     WindowWrap(client: client, menuFor: $windowMenu)
                         .tourTarget(.strip)
@@ -339,22 +338,24 @@ struct PortraitStreamScreen: View {
                 .padding(.bottom, 40)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .padding(.trailing, ControlSize.foldClearance)
             .frame(width: leading)
-            .background(Palette.panel)
+            .background(Color.black)
 
-            Palette.panel.frame(width: band.width)
+            Color.black.frame(width: band.width)
                 .accessibilityHidden(true)
 
             Group {
                 if let deckPane {
                     deckPane
                 } else {
-                    controls(width: trailing, duoDeck: true, page: true)
+                    controls(width: max(0, trailing - ControlSize.foldClearance), duoDeck: true, page: true)
                 }
             }
+            .padding(.leading, ControlSize.foldClearance)
             .frame(width: trailing)
             .frame(maxHeight: .infinity)
-            .background(Palette.deck)
+            .background(Color(.systemGroupedBackground))
         }
     }
 
@@ -382,9 +383,11 @@ struct PortraitStreamScreen: View {
         return ZStack(alignment: .topLeading) {
             Color.black
 
+            let foldClear = duoFold.horizontalBand != nil ? ControlSize.foldClearance : 0
             VStack(spacing: 0) {
                 picturePane(measured: true)
                     .padding(8)
+                    .padding(.bottom, foldClear)
                     .frame(height: half)
                     .animation(.spring(response: 0.36, dampingFraction: 0.86), value: client.videoSize)
                     .animation(.spring(response: 0.36, dampingFraction: 0.86), value: client.active)
@@ -400,15 +403,16 @@ struct PortraitStreamScreen: View {
                 // Ordinary iPads and narrow iPad windows use the same configurable deck.
                 // The fold still decides the split above; it does not gate control preferences.
                 Group {
-                    // In the laptop pose a task (Settings, Apps) takes the lower half; the picture stays live.
-                    if let deckPane, duoFold.horizontalBand != nil {
+                    // On the inner display / laptop pose a task (Settings, Apps) takes the lower half; the picture stays live.
+                    if let deckPane {
                         deckPane
                     } else {
                         controls(width: size.width, duoDeck: true)
                     }
                 }
+                    .padding(.top, foldClear)
                     .frame(height: controlsHeight)
-                    .background(Palette.deck)
+                    .background(Color(.systemGroupedBackground))
                     .animation(.spring(response: 0.36, dampingFraction: 0.86), value: client.videoSize)
                     .animation(.spring(response: 0.36, dampingFraction: 0.86), value: client.active)
             }
@@ -440,9 +444,9 @@ struct PortraitStreamScreen: View {
         ZStack {
             UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 0,
                                    bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous)
-                .fill(Palette.deck)
+                .fill(Color(.systemGroupedBackground))
             Capsule(style: .continuous)
-                .fill(splitDragDelta != 0 ? Palette.onDeck : Palette.onDeckMuted)
+                .fill(splitDragDelta != 0 ? Color.primary : Color.secondary)
                 .frame(width: splitDragDelta != 0 ? 54 : 40, height: 4)
         }
         .frame(maxWidth: .infinity)
@@ -469,32 +473,46 @@ struct PortraitStreamScreen: View {
         .accessibilityHint("Drag up or down to resize the Mac screen and trackpad, or double-tap to reset")
     }
 
+    @ViewBuilder
     private func controls(width: CGFloat, duoDeck: Bool, page: Bool = false) -> some View {
         // The laptop pose (layouts.md): the bar with the window strip, the key row, the optional
-        // shortcut row and the trackpad, whatever Focus mode says elsewhere.
+        // shortcut row and the trackpad. Open Duo deck page (`page == true`): anchored to the bottom
+        // for thumb reach (`D1`), order bottom-up: bar last, keys, [shortcuts], trackpad above.
         let laptop = duoFold.horizontalBand != nil
-        return VStack(spacing: metrics.rowGap) {
-            if page || (duoDeck && usesSimpleControls && !laptop) {
-                // On the deck page the bar is whole on the page; the windows are on the stage page.
-                duoDeckCompactBar
-            } else {
-                windowBar(width: width - 2 * metrics.padSide)
-            }
-            if page {
-                // A page is a phone's width: the six caps; the arrows are on the keyboard's own bar.
+        if page {
+            VStack(spacing: metrics.rowGap) {
+                trackpad(verticalSpan: nil, sensitivity: CGFloat(duoDeckPointerSensitivity))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("Mac trackpad")
+                if duoDeckShortcutsVisible && !keyboardShown {
+                    shortcutRow
+                }
                 keyRow(.phone).frame(height: metrics.capHeight)
-            } else if !duoDeck || !usesSimpleControls || laptop {
-                keyRow(.full)
+                duoDeckCompactBar
             }
-            if duoDeck {
-                duoDeckSurface(width: width - 2 * metrics.padSide, header: !laptop && !page)
-            } else {
-                trackpad(verticalSpan: nil)
+            .padding(.top, metrics.padTop)
+            .padding(.horizontal, metrics.padSide)
+            .padding(.bottom, metrics.padBottom)
+        } else {
+            VStack(spacing: metrics.rowGap) {
+                if duoDeck && usesSimpleControls && !laptop {
+                    duoDeckCompactBar
+                } else {
+                    windowBar(width: width - 2 * metrics.padSide)
+                }
+                if !duoDeck || !usesSimpleControls || laptop {
+                    keyRow(.full)
+                }
+                if duoDeck {
+                    duoDeckSurface(width: width - 2 * metrics.padSide, header: !laptop)
+                } else {
+                    trackpad(verticalSpan: nil)
+                }
             }
+            .padding(.top, metrics.padTop)
+            .padding(.horizontal, metrics.padSide)
+            .padding(.bottom, metrics.padBottom)
         }
-        .padding(.top, metrics.padTop)
-        .padding(.horizontal, metrics.padSide)
-        .padding(.bottom, metrics.padBottom)
     }
 
     /// The common actions stay visible; horizontally scrollable when the keyboard or narrow
@@ -567,74 +585,80 @@ struct PortraitStreamScreen: View {
 
     @ViewBuilder
     private func quickCommandChip(_ label: String) -> some View {
-        let on: Bool = {
-            switch label {
-            case "ctrl": return latched.contains(.control)
-            case "opt": return latched.contains(.option)
-            case "cmd": return latched.contains(.command)
-            default: return false
+        switch label {
+        case "ctrl":
+            modifierChip("ctrl", .control)
+        case "opt":
+            modifierChip("opt", .option)
+        case "cmd":
+            modifierChip("cmd", .command)
+        default:
+            Button {
+                switch label {
+                case "esc":
+                    KeyChord.press(HIDKey.escape, with: latched).forEach { client.sendFromKeyRow($0) }
+                    latched = []
+                case "tab":
+                    KeyChord.press(HIDKey.tab, with: latched).forEach { client.sendFromKeyRow($0) }
+                    latched = []
+                default: break
+                }
+            } label: {
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(minWidth: 32, minHeight: 30)
             }
-        }()
-        Button {
-            switch label {
-            case "esc":
-                KeyChord.press(HIDKey.escape, with: latched).forEach { client.sendFromKeyRow($0) }
-                latched = []
-            case "tab":
-                KeyChord.press(HIDKey.tab, with: latched).forEach { client.sendFromKeyRow($0) }
-                latched = []
-            case "ctrl": latched.formSymmetricDifference(.control)
-            case "opt": latched.formSymmetricDifference(.option)
-            case "cmd": latched.formSymmetricDifference(.command)
-            default: break
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+            .accessibilityLabel(label)
+        }
+    }
+
+    private func modifierChip(_ label: String, _ flag: KeyModifiers) -> some View {
+        let binding = Binding(
+            get: { latched.contains(flag) },
+            set: { enabled in
+                if enabled { latched.insert(flag) } else { latched.remove(flag) }
             }
-        } label: {
+        )
+        return Toggle(isOn: binding) {
             Text(label)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 44)
-                .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(on ? Palette.armed : Palette.key))
-                .keyOutline(radius: 12, color: on ? Palette.armed : Palette.keyEdge)
+                .frame(minWidth: 32, minHeight: 30)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(on ? "\(label), held. Tap to release." : label)
+        .toggleStyle(.button)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+        .tint(Color.accentColor)
+        .accessibilityLabel(binding.wrappedValue ? "\(label), held. Tap to release." : label)
     }
 
     private func duoDeckSurface(width: CGFloat, verticalSpan: CGFloat? = nil, header: Bool = true) -> some View {
         VStack(spacing: 8) {
             if header {
-            HStack(spacing: 12) {
-                Text(client.macName.isEmpty ? "Trackpad" : client.macName)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Palette.onDeckMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        duoDeckShortcutsVisible.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: duoDeckShortcutsVisible ? "command.square.fill" : "command.square")
+                HStack(spacing: 12) {
+                    Text(client.macName.isEmpty ? "Trackpad" : client.macName)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Toggle(isOn: Binding(
+                        get: { duoDeckShortcutsVisible },
+                        set: { value in
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                duoDeckShortcutsVisible = value
+                            }
+                        }
+                    )) {
+                        Label("Shortcuts", systemImage: duoDeckShortcutsVisible ? "command.square.fill" : "command.square")
                             .font(.caption.weight(.semibold))
-                        Text("Shortcuts")
-                            .font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(duoDeckShortcutsVisible ? Palette.deckAccent : Palette.onDeckMuted)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(duoDeckShortcutsVisible ? Palette.deckAccentSoft : Palette.key))
-                    .overlay(Capsule().strokeBorder(duoDeckShortcutsVisible ? Palette.deckAccent : Palette.keyEdge, lineWidth: 1))
+                    .toggleStyle(.button)
+                    .buttonBorderShape(.capsule)
+                    .tint(Color.accentColor)
+                    .frame(minHeight: ControlSize.hit)
+                    .accessibilityLabel(duoDeckShortcutsVisible ? "Hide shortcuts bar" : "Show shortcuts bar")
                 }
-                .buttonStyle(.plain)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .accessibilityLabel(duoDeckShortcutsVisible ? "Hide shortcuts bar" : "Show shortcuts bar")
-            }
             }
             if metrics.phone && keyboardShown {
                 keyRow(.phone).frame(height: PhonePortraitLayout.capHeight)
@@ -658,22 +682,16 @@ struct PortraitStreamScreen: View {
                         DuoDeckShortcutsMenu.send(shortcut, client: client, haptics: duoDeckHaptics)
                         latched = []
                     } label: {
-                        Label {
-                            Text(shortcut.title).foregroundStyle(Palette.onDeck)
-                        } icon: {
-                            Image(systemName: shortcut.symbol).foregroundStyle(Palette.onDeckMuted)
-                        }
+                        Label(shortcut.title, systemImage: shortcut.symbol)
                             .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.key))
-                            .keyOutline(radius: 12)
+                            .frame(minHeight: 30)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
                 }
             }
         }
-        .frame(height: 44)
+        .frame(height: ControlSize.hit)
     }
 
     /// The same Apps button and thumbnails as landscape, at the board's tighter size, with no
@@ -772,7 +790,7 @@ struct PortraitStreamScreen: View {
             : larger ? [layout.pane(video: client.videoSize), layout.row1, layout.keys, layout.trackpad]
                      : [layout.picture, layout.row1, layout.strip, layout.keys, layout.trackpad]
         return ZStack(alignment: .topLeading) {
-            Palette.deck
+            Color(.systemGroupedBackground)
 
             // While the drawer is open VoiceOver skips what it dims (a double-tap there would reach
             // the Mac, where a tap only closes the drawer): row 1, then the drawer. The drawer and the
@@ -933,8 +951,10 @@ struct PortraitStreamScreen: View {
                          trackpadSensitivity: CGFloat(duoDeckPointerSensitivity),
                          pointerFeed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) })
         }
-        .background(Palette.panel)
-        // A locked Mac: its cover over the picture (LockedMac), under the link's line.
+        .background(Color.black)
+        // Pick window, starting picture, recovery, locked Mac (`E1`, `E2`, `N5`).
+        .overlay { SourcePickerOverlay(client: client) }
+        .overlay { AwaitingPictureOverlay(client: client) }
         .overlay { VideoRecoveryShade(client: client, openSettings: { setSettings(true, true) }) }
         .overlay { LockedMacShade(client: client) }
         .overlay(alignment: .top) { PrecisionZoomBadge(zoom: zoom) }
@@ -1028,37 +1048,24 @@ struct PortraitStreamScreen: View {
     @ViewBuilder
     private func barButton(open: Bool, symbol: String, label: String, width: CGFloat? = nil,
                            accessibilityLabel: String, action: @escaping () -> Void) -> some View {
-        if metrics.phone {
-            BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
-                      radius: metrics.buttonRadius, accessibilityLabel: accessibilityLabel,
-                      action: action) {
-                VStack(spacing: metrics.buttonSpacing) {
+        BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
+                  radius: metrics.buttonRadius, accessibilityLabel: accessibilityLabel, action: action) {
+            VStack(spacing: metrics.buttonSpacing) {
+                if metrics.phone {
                     Image(systemName: symbol)
                         .font(.system(size: metrics.buttonIcon))
-                        .foregroundStyle(open ? Palette.deckAccent : Palette.onDeck)
                         .frame(height: PortraitMetrics.phoneIconBox)
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(open ? Palette.deckAccent : Palette.onDeckMuted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
-            .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
-        } else {
-            BarButton(open: open, width: width ?? metrics.buttonWidth, height: metrics.buttonHeight,
-                      radius: metrics.buttonRadius, accessibilityLabel: accessibilityLabel,
-                      action: action) {
-                VStack(spacing: metrics.buttonSpacing) {
+                } else {
                     Image(systemName: symbol)
                         .font(.system(size: metrics.buttonIcon))
-                        .foregroundStyle(open ? Palette.deckAccent : Palette.onDeck)
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(open ? Palette.deckAccent : Palette.onDeckMuted)
                 }
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
     }
 }
 
@@ -1155,13 +1162,31 @@ private extension View {
 /// begins and ends (the Button's own pressed state), so its key is down on the Mac from the touch to
 /// the release. The Button's action (which also ends a press whose end was not told), the Large Content
 /// Viewer and the accessibility activation are the Button's, as for every other cap.
-private struct HeldCapStyle: ButtonStyle {
-    let pressed: (Bool) -> Void
+/// System bordered button that reports touch-down/touch-up for HeldCap auto-repeat (`N3`).
+private struct HeldCapButton<LabelContent: View>: View {
+    let held: ((Bool) -> Void)?
+    let action: () -> Void
+    @ViewBuilder let label: () -> LabelContent
+    @GestureState private var pressed = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.55 : 1)
-            .onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
+    var body: some View {
+        let btn = Button(action: action) {
+            label()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+        .tint(.primary)
+        if let held {
+            btn
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($pressed) { _, state, _ in state = true }
+                )
+                .onChange(of: pressed) { _, isDown in held(isDown) }
+        } else {
+            btn
+        }
     }
 }
 
@@ -1260,7 +1285,7 @@ private struct KeyRow: View {
                     }
                     if keys == .full && row == rows.count - 1 {
                         Rectangle()
-                            .fill(Palette.keyEdge)
+                            .fill(Color(.separator))
                             .frame(width: 1, height: max(18, metrics.capHeight - 16))
                             .padding(.horizontal, 2)
                         key(.keyboard)
@@ -1288,7 +1313,6 @@ private struct KeyRow: View {
             cap(open: false, label: label, held: capsHold ? { touch(usage, down: $0) } : nil, action: { activate(usage) }) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.onDeck)
             }
         case .modifier(let title, let flag, let label):
             latchKey(key, title, flag, label: label)
@@ -1299,13 +1323,11 @@ private struct KeyRow: View {
                 action: { tap(key) }) {
                 Image(systemName: "keyboard")
                     .font(.system(size: 20))
-                    .foregroundStyle(active ? Palette.deckAccent : Palette.onDeck)
             }
         case .spotlight:
             cap(open: false, label: "Open Spotlight on the Mac", action: { tap(key) }) {
                 Image(systemName: Spotlight.symbol)
                     .font(.system(size: 19))
-                    .foregroundStyle(Palette.onDeck)
             }
         }
     }
@@ -1352,48 +1374,64 @@ private struct KeyRow: View {
     /// large on a long press at the accessibility text sizes. `held`: told when a finger's press on the
     /// cap begins and ends (escape, tab and the arrows: HeldCap); the other caps act on their tap alone.
     @ViewBuilder
-    private func cap<Content: View>(open: Bool, armed: Bool = false, label: String, largeContent: String? = nil,
+    private func cap<Content: View>(open: Bool, label: String, largeContent: String? = nil,
                                     held: ((Bool) -> Void)? = nil,
                                     action: @escaping () -> Void,
-                                    @ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let base = Button(action: action) {
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(shape.fill(armed ? Palette.armed : (open ? Palette.deckAccentSoft : Palette.key)))
-                .overlay(shape.strokeBorder(armed ? Palette.armed : (open ? Palette.deckAccent : Palette.keyEdge), lineWidth: 1))
-                .contentShape(shape)
-        }
-        let button = Group {
-            if let held {
-                base.buttonStyle(HeldCapStyle(pressed: held))
+                                    @ViewBuilder content: @escaping () -> Content) -> some View {
+        let base = Group {
+            if open {
+                Button(action: action) {
+                    content().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+                .tint(Color.accentColor)
             } else {
-                base.buttonStyle(.plain)
+                HeldCapButton(held: held, action: action, label: content)
             }
         }
         .accessibilityLabel(label)
         if keys == .phone, let largeContent {
-            button.accessibilityShowsLargeContentViewer { Text(largeContent) }
+            base.accessibilityShowsLargeContentViewer { Text(largeContent) }
         } else {
-            button
+            base
         }
     }
 
     private func text(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Palette.onDeck)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .allowsTightening(true)
     }
 
-    /// A latching modifier: it stays lit until something uses it, or until it is tapped again.
+    /// A latching modifier rendered as `Toggle(.button)` (`R3`).
+    @ViewBuilder
     private func latchKey(_ key: Key, _ title: String, _ flag: KeyModifiers, label: String) -> some View {
         let on = latched.contains(flag)
-        return cap(open: false, armed: on,
-                   label: on ? "\(label), held. Tap to release." : "\(label), hold for the next key",
-                   largeContent: title, action: { tap(key) }) {
+        let toggle = Toggle(isOn: Binding(
+            get: { latched.contains(flag) },
+            set: { _ in tap(key) }
+        )) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
+                .foregroundStyle(on ? .white : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .allowsTightening(true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toggleStyle(.button)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+        .background(on ? Color.clear : Color(.tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .tint(Color.accentColor)
+        .accessibilityLabel(on ? "\(label), held. Tap to release." : "\(label), hold for the next key")
+        if keys == .phone {
+            toggle.accessibilityShowsLargeContentViewer { Text(title) }
+        } else {
+            toggle
         }
     }
 
@@ -1462,7 +1500,6 @@ struct DuoDeckControlsSettings: View {
                 preferences
             }
         }
-        .tint(Palette.accent)
     }
 
     private var preferences: some View {
@@ -1485,7 +1522,7 @@ struct DuoDeckControlsSettings: View {
                         Text("Pointer speed")
                         Spacer()
                         Text(String(format: "%.2f×", speed))
-                            .monospacedDigit().foregroundStyle(Palette.muted)
+                            .monospacedDigit().foregroundStyle(.secondary)
                     }
                     Slider(value: $speed, in: 0.65...2.3, step: 0.05)
                         .accessibilityLabel("Pointer speed")
@@ -1593,20 +1630,19 @@ struct StreamControlLabel: View {
     @Environment(\.barOnGlass) private var onGlass
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(spacing: 4) {
+        VStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 19))
             Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(selected ? Palette.deckAccent : Palette.onDeck)
+        .foregroundStyle(selected ? .white : .primary)
         .frame(maxWidth: .infinity, minHeight: onGlass ? 44 : 56)
         .frame(minWidth: onGlass ? 44 : 52)
         .background {
-            if !onGlass { shape.fill(selected ? Palette.deckAccentSoft : Palette.key) }
-            else if selected { shape.fill(Palette.deckAccentSoft) }
-        }
-        .overlay {
-            if !onGlass { shape.strokeBorder(selected ? Palette.deckAccent : Palette.keyEdge, lineWidth: 1) }
+            if selected {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.accentColor)
+            } else if !onGlass {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
+            }
         }
         .contentShape(Rectangle())
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
@@ -1651,7 +1687,6 @@ struct DuoDeckShortcutsMenu: View {
         .accessibilityLabel("Mac shortcuts")
         .sheet(isPresented: $controlDecksOpen) {
             DuoDeckControlDecksView(client: client)
-                .appAppearance()
         }
     }
 
@@ -1694,7 +1729,7 @@ struct DuoDeckGestureGuide: View {
                 gesture("Change spaces", detail: "Swipe left or right.", symbol: "arrow.left.arrow.right")
                 Text("These follow your Mac’s keyboard shortcuts. Turn them off in Settings → Advanced → Keyboard & gestures.")
                     .font(.footnote)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Gestures & Controls")
@@ -1705,11 +1740,11 @@ struct DuoDeckGestureGuide: View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                Text(detail).font(.subheadline).foregroundStyle(Palette.muted)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(Palette.accent)
+            Image(systemName: symbol).foregroundStyle(Color.accentColor)
         }
     }
 }
@@ -1812,7 +1847,6 @@ struct DuoDeckControlDecksView: View {
                 board
             }
         }
-        .tint(Palette.accent)
         .sheet(isPresented: Binding(get: { editingID != nil }, set: { if !$0 { editingID = nil } })) {
             if let id = editingID {
                 DuoDeckControlDeckEditor(deck: Binding(
@@ -1832,7 +1866,7 @@ struct DuoDeckControlDecksView: View {
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Label(client.macName.isEmpty ? "Your connected Mac" : client.macName, systemImage: "desktopcomputer")
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 12)], spacing: 12) {
                     ForEach(selected.controls) { control in
                         Button {
@@ -1841,11 +1875,11 @@ struct DuoDeckControlDecksView: View {
                         } label: {
                             VStack(spacing: 12) {
                                 Text(control.displayTitle).font(.headline).multilineTextAlignment(.center)
-                                Text(control.chordLabel).font(.body.monospaced()).foregroundStyle(Palette.muted)
+                                Text(control.chordLabel).font(.body.monospaced()).foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity, minHeight: 92)
                             .padding(8)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Radius.md))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -1854,15 +1888,21 @@ struct DuoDeckControlDecksView: View {
                     }
                 }
                 if selected.controls.isEmpty {
-                    Text("Choose Edit to add the commands you use in your Mac apps.")
-                        .foregroundStyle(Palette.muted)
+                    ContentUnavailableView {
+                        Label("No commands yet", systemImage: "square.grid.2x2")
+                    } description: {
+                        Text("Choose Edit to add the commands you use in your Mac apps.")
+                    } actions: {
+                        Button("Edit") { editingID = selected.id }
+                            .glassButton(prominent: true)
+                    }
                 }
                 if !canSend {
                     Label("Reconnect to your Mac to send commands.", systemImage: "network.slash")
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(.secondary)
                 }
                 Text("Keep the target Mac app in front. Commands use that app’s keyboard shortcuts. Your decks are saved on this device and work with every paired Mac.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             .padding()
         }

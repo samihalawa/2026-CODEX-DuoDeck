@@ -3,86 +3,6 @@ import UIKit
 import Combine
 import StreamProtocol
 
-// MARK: - Palette
-
-extension Color {
-    /// 0xRRGGBB, the way the design boards write colours.
-    init(hex: UInt32, opacity: Double = 1) {
-        self.init(.sRGB,
-                  red: Double((hex >> 16) & 0xFF) / 255,
-                  green: Double((hex >> 8) & 0xFF) / 255,
-                  blue: Double(hex & 0xFF) / 255,
-                  opacity: opacity)
-    }
-}
-
-/// Every colour token of the DuoDeck design system (tokens.json). App surfaces follow the system's
-/// light and dark; the session tokens (`deck…`, `armed…`) are fixed and never change with the
-/// appearance: a session is dark in both.
-enum Palette {
-    private static func dynamic(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
-        func ui(_ hex: UInt32, _ alpha: CGFloat) -> UIColor {
-            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                    blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-        }
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? ui(dark, darkAlpha) : ui(light, lightAlpha) })
-    }
-
-    // App surfaces (dd-bg, dd-surface, dd-fill, dd-fill-pressed).
-    static let canvas = Color(uiColor: .systemGroupedBackground)
-    static let bar = Color(uiColor: .secondarySystemGroupedBackground)
-    static let control = Color(uiColor: .tertiarySystemFill)
-    static let fillPressed = Color(uiColor: .systemFill)
-
-    // Accent (dd-accent, dd-on-accent, dd-accent-soft, dd-accent-edge).
-    static let accent = dynamic(0x6d28d9, 0xc4b5fd)
-    static let onAccent = dynamic(0xffffff, 0x110c22)
-    static let accentSoft = dynamic(0x6d28d9, 0xc4b5fd, lightAlpha: 0.14, darkAlpha: 0.16)
-    static let accentEdge = dynamic(0x6d28d9, 0xc4b5fd, lightAlpha: 0.35, darkAlpha: 0.4)
-    static let controlOpen = accentSoft
-
-    // Text (dd-text, dd-text-2, dd-muted): named colours in the asset catalog.
-    static let text = Color("DuoDeckText")
-    static let text2 = Color("DuoDeckText2")
-    static let muted = Color("DuoDeckMuted")
-    static let barLabel = muted
-    static let borderControl = Color("DuoDeckBorderControl")
-
-    // Status (dd-ok, dd-warn, dd-danger and their soft fills). Always with a word and a glyph.
-    static let ok = Color("DuoDeckOk")
-    static let okSoft = dynamic(0x047857, 0x34d399, lightAlpha: 0.11, darkAlpha: 0.14)
-    static let warn = Color("DuoDeckWarn")
-    static let warnSoft = dynamic(0xffb020, 0xffb020, lightAlpha: 0.18, darkAlpha: 0.16)
-    static let danger = Color("DuoDeckDanger")
-    static let dangerSoft = dynamic(0xc0271d, 0xff7a70, lightAlpha: 0.1, darkAlpha: 0.16)
-
-    // Session: the stage and the deck, the same in both appearances.
-    /// dd-stage: the ground under the Mac's picture.
-    static let panel = Color.black
-    static let deck = Color(hex: 0x0f121c)
-    static let deckRaised = Color(hex: 0x171b29)
-    static let key = Color(hex: 0x222739)
-    static let keyPressed = Color(hex: 0x343b54)
-    static let keyEdge = Color(hex: 0x6a7088)
-    static let onDeck = Color(hex: 0xf4f6fb)
-    static let onDeckMuted = Color(hex: 0xa9b4c8)
-    static let deckAccent = Color(hex: 0xc4b5fd)
-    static let onDeckAccent = Color(hex: 0x110c22)
-    static let deckAccentSoft = Color(hex: 0xc4b5fd, opacity: 0.18)
-    /// dd-armed: input held on the Mac right now (a latched modifier, a drag, Precision, a locked size).
-    static let armed = Color(hex: 0xffb020)
-    static let onArmed = Color(hex: 0x1a1203)
-    static let armedSoft = Color(hex: 0xffb020, opacity: 0.18)
-    /// dd-glass-edge: the hairline of floating glass over the picture.
-    static let glassEdge = Color.white.opacity(0.18)
-
-    static let trackpad = deckRaised
-    static let thumbBody = Color(hex: 0x343b54)
-    static let thumbTitleBar = Color(hex: 0x222739)
-    static let iconFallback = Color(uiColor: .systemGray)
-    static let separator = Color(uiColor: .separator).opacity(0.45)
-}
-
 // MARK: - DuoDeck brand system
 
 /// The canonical app identity, shared by connection and connected control surfaces.
@@ -194,6 +114,8 @@ struct StreamScreen: View {
     /// The Settings panel (the Mac's streaming settings) is open. Up here, next to the drawer, so a
     /// rotation keeps it open and it re-anchors in the other layout.
     @State private var settingsOpen = false
+    /// Controls preferences sheet state hoisted here so fold/unfold/rotate keeps it open (`D4`).
+    @State private var controlsSettingsOpen = false
     /// Where Settings and Apps open (layouts.md, "Everything else"): a sheet on one page; a pane in
     /// the deck's place on the open Duo and in the laptop pose; a card on the trailing side with the
     /// outer display on its side.
@@ -327,9 +249,9 @@ struct StreamScreen: View {
             let layout: TourLayout = pagesBand != nil ? .portrait
                 : duo == .innerLandscape || duo == .outerLandscape ? .landscape
                 : (DuoLayout.drawsPhone(geo.size) ? .phone : .portrait)
-            let place: PanelPlace = pagesBand != nil
-                || (duo == .innerPortrait && foldInfo.horizontalBand != nil && !(portraitFullScreen && !tourOnScreen)) ? .pane
-                : (duo == .outerLandscape ? .card : .sheet)
+            let place: PanelPlace = (posture.onInnerDisplay && (pagesBand != nil || (duo == .innerPortrait && !(portraitFullScreen && !tourOnScreen))))
+                ? .pane
+                : ((duo == .outerLandscape || (posture.onInnerDisplay && duo == .innerLandscape)) ? .card : .sheet)
             // Larger Picture on a phone held upright: the software keyboard its rows are kept above;
             // none with the switch off, while the Desktop or nothing streams (`largerPictureNow`),
             // sideways, on an iPad, on the iPhone Duo (a hinge), and where the picture would be no
@@ -350,7 +272,8 @@ struct StreamScreen: View {
                         if let band = pagesBand {
                             portrait(metrics: .regular, pagesBand: band, deckPane: deckPane(place, offersLarger: offersLarger))
                         } else {
-                            landscape(bar: .regular, width: geo.size.width, fold: posture.info(in: geo.size))
+                            landscape(bar: .regular, width: geo.size.width, fold: posture.info(in: geo.size),
+                                      card: place != .sheet ? deckPane(place, offersLarger: offersLarger) : nil)
                         }
                     case .outerLandscape:
                         landscape(bar: .compact, width: geo.size.width, fold: posture.info(in: geo.size),
@@ -446,7 +369,6 @@ struct StreamScreen: View {
                     }
                 }
             }
-            .sessionDark()
             .onChange(of: place, initial: true) { _, now in panelPlace = now }
             .sheet(isPresented: Binding(get: { settingsOpen && panelPlace == .sheet }, set: { if panelPlace == .sheet { setSettings($0) } })) {
                 HostSettingsPanel(client: client, close: { setSettings(false) },
@@ -486,7 +408,7 @@ struct StreamScreen: View {
             }
             #endif
         }
-        .background(Palette.deck)
+        .background(Color(.systemGroupedBackground))
         .onChange(of: floatingKeyboardChosen) { _, enabled in
             if !enabled {
                 if floatingKeyboard.shown {
@@ -1029,10 +951,10 @@ struct StreamScreen: View {
 
     // MARK: The tour
 
-    /// The picture, as the tour counts it: the Mac's first window list, a frame size and a source
-    /// that streams. A Mac that refuses this device, or cannot capture, never gets here.
+    /// The picture, as the tour counts it: the Mac's first window list, a frame size, a source
+    /// that streams, and at least one decoded frame (`E9`).
     private var pictureReady: Bool {
-        !client.macName.isEmpty && client.videoSize != .zero && client.active != .none
+        !client.macName.isEmpty && client.videoSize != .zero && client.active != .none && client.hasVideoPicture
     }
 
     /// The tour is on screen (not put aside under the pairing overlay).
@@ -1356,11 +1278,10 @@ struct StreamScreen: View {
         if settingsOpen {
             return AnyView(HostSettingsPanel(client: client, close: { setSettings(false) },
                                              pairThisDevice: openPairingOverlay, takeTour: takeTour)
-                .environment(\.largerPictureOffered, offersLarger)
-                .appAppearance())
+                .environment(\.largerPictureOffered, offersLarger))
         }
         if drawerOpen {
-            return AnyView(AppDrawer(client: client, drawerOpen: $drawerOpen).appAppearance())
+            return AnyView(AppDrawer(client: client, drawerOpen: $drawerOpen))
         }
         return nil
     }
@@ -1428,8 +1349,7 @@ struct StreamScreen: View {
             if let card {
                 card
                     .frame(width: min(settingsOpen ? 340 : 320, max(0, width - 2 * Space.s2)))
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(Palette.keyEdge, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                     .padding(.top, bar.height + Space.s2)
                     .padding([.trailing, .bottom], Space.s2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -1474,10 +1394,10 @@ struct StreamScreen: View {
                     if lockViewportSize {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Palette.armed)
+                            .foregroundStyle(Color.accentColor)
                     }
                 }
-                .foregroundStyle(Palette.onDeck)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, Space.s3)
                 .padding(.vertical, Space.s2)
                 .floatingGlass(in: Capsule(style: .continuous))
@@ -1495,7 +1415,7 @@ struct StreamScreen: View {
     /// `largerKeyboard`: Larger Picture's keyboard on a phone (see `body`), nil otherwise.
     private func portrait(metrics: PortraitMetrics, largerKeyboard: CGFloat? = nil,
                           pagesBand: CGRect? = nil, deckPane: AnyView? = nil) -> some View {
-        PortraitStreamScreen(client: client, metrics: metrics, drawerOpen: $drawerOpen,
+        PortraitStreamScreen(client: client, metrics: metrics, controlsSettingsOpen: $controlsSettingsOpen, drawerOpen: $drawerOpen,
                              keyboardShown: $keyboardShown,
                              keyboardSelected: anyKeyboardShown,
                              textScale: $textScale, scaleOpen: $scaleOpen, windowMenu: $windowMenu,
@@ -1577,8 +1497,10 @@ struct StreamScreen: View {
                              trackpadSensitivity: CGFloat(pointerSensitivity),
                              pointerFeed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) })
             }
-            .background(Palette.panel)
-            // A locked Mac: its cover over the picture (LockedMac), under the link's line.
+            .background(Color.black)
+            // Pick window, starting picture, recovery, locked Mac (`E1`, `E2`, `N5`).
+            .overlay { SourcePickerOverlay(client: client) }
+            .overlay { AwaitingPictureOverlay(client: client) }
             .overlay { VideoRecoveryShade(client: client, openSettings: { setSettings(true) }) }
             .overlay { LockedMacShade(client: client) }
             .overlay(alignment: .top) { PrecisionZoomBadge(zoom: zoom) }
@@ -1635,7 +1557,7 @@ struct LinkLineView: View {
             if let text {
                 Text(text)
                     .font(.footnote)
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1701,10 +1623,10 @@ struct PrecisionZoomBadge: View {
                 Text("Precision · release to click")
                     .font(.caption2.weight(.semibold))
             }
-            .foregroundStyle(Palette.onArmed)
+            .foregroundStyle(.white)
             .padding(.horizontal, Space.s3)
             .padding(.vertical, Space.s2)
-            .background(Palette.armed, in: Capsule(style: .continuous))
+            .background(Color.accentColor, in: Capsule(style: .continuous))
             .padding(.top, Space.s2)
             .allowsHitTesting(false)
             .transition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -1734,16 +1656,16 @@ struct VideoRecoveryShade: View {
         HStack(spacing: Space.s3) {
             Image(systemName: "display.trianglebadge.exclamationmark")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.armed)
+                .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(issue.title)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
                     .lineLimit(2)
                 Text(issue.detail)
                     .font(.caption)
-                    .foregroundStyle(Palette.onDeckMuted)
+                    .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1756,20 +1678,15 @@ struct VideoRecoveryShade: View {
                 client.retryPicture()
             } label: {
                 HStack(spacing: Space.s1) {
-                    if client.retryingPicture { ProgressView().controlSize(.small).tint(Palette.onDeckAccent) }
+                    if client.retryingPicture { ProgressView().controlSize(.small) }
                     Text("Retry")
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(Palette.deckAccent)
-            .foregroundStyle(Palette.onDeckAccent)
+            .glassButton(prominent: true)
             .disabled(client.retryingPicture)
             .accessibilityIdentifier("retryPicture")
             Button("Settings", action: openSettings)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Palette.onDeck)
+                .glassButton(prominent: false)
                 .accessibilityIdentifier("pictureRecoverySettings")
         }
         .controlSize(.regular)
@@ -1815,36 +1732,169 @@ struct LockedMacShade: View {
     var body: some View {
         ZStack {
             if let shade = client.lockShade {
-                Palette.deckRaised
-                VStack(spacing: 12) {
+                Color(.systemGroupedBackground)
+                ContentUnavailableView {
                     if shade == .unlocking {
-                        ProgressView().tint(Palette.onDeckMuted)
+                        Label {
+                            Text(LockedMac.title(mac: client.macName, shade: shade))
+                        } icon: {
+                            ProgressView()
+                        }
                     } else {
-                        Image(systemName: shade == .locked(.otherUser) ? "person.2.fill" : "lock.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(Palette.onDeckMuted)
-                            .accessibilityHidden(true)
+                        Label(
+                            LockedMac.title(mac: client.macName, shade: shade),
+                            systemImage: shade == .locked(.otherUser) ? "person.2.fill" : "lock.fill"
+                        )
                     }
-                    Text(LockedMac.title(mac: client.macName, shade: shade))
-                        .font(.headline)
-                        .foregroundStyle(Palette.onDeck)
-                        .multilineTextAlignment(.center)
+                } description: {
                     if let detail = LockedMac.detail(shade: shade, paired: client.settings.host?.sessionPaired) {
                         Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.onDeckMuted)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 440)
-                .accessibilityElement(children: .combine)
                 .transition(.opacity)
             }
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: client.lockShade)
+    }
+}
+
+/// Stage picker shown when connected with nothing streaming (`components/SourcePicker`, `E1`).
+struct SourcePickerOverlay: View {
+    @ObservedObject var client: StreamClient
+
+    private var macTitle: String { client.macName.isEmpty ? "Your Mac" : client.macName }
+
+    private var openApps: [(bundleID: String, name: String, windows: [WindowInfo])] {
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var grouped: [String: [WindowInfo]] = [:]
+        for window in client.windows {
+            if grouped[window.bundleID] == nil {
+                order.append(window.bundleID)
+                names[window.bundleID] = window.appName
+            }
+            grouped[window.bundleID, default: []].append(window)
+        }
+        return order.map { ($0, names[$0] ?? $0, grouped[$0] ?? []) }
+    }
+
+    var body: some View {
+        if client.connected, client.active == .none, client.captureIssue == nil, client.lockWhy == nil {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    VStack(alignment: .leading, spacing: Space.s1) {
+                        Text("Pick a window")
+                            .font(.title2.weight(.semibold))
+                        Text("\(macTitle) is connected. Choose what to show here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    GlassButton(title: "Desktop", systemImage: "desktopcomputer", prominent: true, fullWidth: true) {
+                        client.select(.desktop)
+                    }
+
+                    if !openApps.isEmpty {
+                        VStack(alignment: .leading, spacing: Space.s2) {
+                            Text("Open apps")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: Space.s2)], spacing: Space.s2) {
+                                ForEach(openApps, id: \.bundleID) { app in
+                                    Button {
+                                        if let first = app.windows.first {
+                                            client.select(.window(first.id))
+                                        }
+                                    } label: {
+                                        HStack(spacing: Space.s2) {
+                                            AppIcon(image: client.icons[app.bundleID], name: app.name, size: 28, radius: Radius.xs, fontSize: 11)
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(app.name)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                if let title = app.windows.first?.title, !title.isEmpty {
+                                                    Text(title)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(Space.s2)
+                                        .frame(maxWidth: .infinity, minHeight: ControlSize.hit, alignment: .leading)
+                                        .background(Color(.secondarySystemGroupedBackground),
+                                                    in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    if !client.apps.isEmpty {
+                        let running = Set(client.windows.map(\.bundleID))
+                        let closed = client.apps.filter { !running.contains($0.bundleID) }.prefix(8)
+                        if !closed.isEmpty {
+                            VStack(alignment: .leading, spacing: Space.s2) {
+                                Text("Applications")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: Space.s2)], spacing: Space.s2) {
+                                    ForEach(Array(closed), id: \.bundleID) { app in
+                                        Button {
+                                            client.launch(bundleID: app.bundleID)
+                                        } label: {
+                                            HStack(spacing: Space.s2) {
+                                                AppIcon(image: client.icons[app.bundleID], name: app.name, size: 28, radius: Radius.xs, fontSize: 11)
+                                                Text(app.name)
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 0)
+                                            }
+                                            .padding(Space.s2)
+                                            .frame(maxWidth: .infinity, minHeight: ControlSize.hit, alignment: .leading)
+                                            .background(Color(.secondarySystemGroupedBackground),
+                                                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(Space.s5)
+                .frame(maxWidth: 540, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .background(Color(.systemGroupedBackground))
+            .transition(.opacity)
+        }
+    }
+}
+
+/// Progress indicator shown on the black stage after picking a source until the first frame arrives (`E2`).
+struct AwaitingPictureOverlay: View {
+    @ObservedObject var client: StreamClient
+
+    var body: some View {
+        if client.connected, client.awaitingPicture, client.active != .none,
+           client.captureIssue == nil, client.lockWhy == nil {
+            VStack(spacing: Space.s3) {
+                ProgressView()
+                    .tint(.white)
+                Text("Starting the picture…")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
     }
 }
 
@@ -1912,7 +1962,7 @@ private struct TopBarBackdrop: View {
             if transparent {
                 Color.clear.floatingGlass(in: Rectangle())
             } else {
-                Palette.deckRaised
+                Color(.systemGroupedBackground)
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -2026,7 +2076,7 @@ private struct TopBar: View {
     private var macTitleBadge: some View {
         Text(client.macName.isEmpty ? "Mac" : client.macName)
             .font(.headline)
-            .foregroundStyle(Palette.onDeck)
+            .foregroundStyle(.primary)
             .lineLimit(1)
             .truncationMode(.middle)
     }
@@ -2038,10 +2088,10 @@ private struct TopBar: View {
         } label: {
             Label("Locked", systemImage: "lock.fill")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.onArmed)
+                .foregroundStyle(.white)
                 .padding(.horizontal, Space.s2)
                 .padding(.vertical, Space.s1)
-                .background(Capsule(style: .continuous).fill(Palette.armed))
+                .background(Capsule(style: .continuous).fill(Color.accentColor))
                 .frame(minHeight: ControlSize.hit)
                 .contentShape(Rectangle())
         }
@@ -2113,43 +2163,60 @@ private struct TopBar: View {
 
     @ViewBuilder
     private func quickCommandCap(_ label: String) -> some View {
-        let on: Bool = {
+        let modifier: KeyModifiers? = {
             switch label {
-            case "ctrl": return latched.contains(.control)
-            case "opt": return latched.contains(.option)
-            case "cmd": return latched.contains(.command)
-            case "shift": return latched.contains(.shift)
-            default: return false
+            case "ctrl": return .control
+            case "opt": return .option
+            case "cmd": return .command
+            case "shift": return .shift
+            default: return nil
             }
         }()
-        Button {
-            onInteract()
-            switch label {
-            case "esc":
-                KeyChord.press(HIDKey.escape, with: latched).forEach { client.sendFromKeyRow($0) }
-                latched = []
-            case "tab":
-                KeyChord.press(HIDKey.tab, with: latched).forEach { client.sendFromKeyRow($0) }
-                latched = []
-            case "ctrl": latched.formSymmetricDifference(.control)
-            case "opt": latched.formSymmetricDifference(.option)
-            case "cmd": latched.formSymmetricDifference(.command)
-            case "shift": latched.formSymmetricDifference(.shift)
-            default: break
+        if let modifier {
+            let isOn = Binding(
+                get: { latched.contains(modifier) },
+                set: { _ in
+                    onInteract()
+                    latched.formSymmetricDifference(modifier)
+                }
+            )
+            Toggle(isOn: isOn) {
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isOn.wrappedValue ? .white : .primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .allowsTightening(true)
+                    .frame(minWidth: 30, minHeight: 30)
             }
-        } label: {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
-                .padding(.horizontal, Space.s3)
-                .frame(minWidth: ControlSize.hit)
-                .frame(height: ControlSize.key)
-                .background(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .fill(on ? Palette.armed : Palette.key))
-                .keyOutline(radius: Radius.sm, color: on ? Palette.armed : Palette.keyEdge)
+            .toggleStyle(.button)
+            .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+            .background(isOn.wrappedValue ? Color.clear : Color(.tertiarySystemFill),
+                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .tint(Color.accentColor)
+            .accessibilityLabel(isOn.wrappedValue ? "\(label), held. Tap to release." : label)
+        } else {
+            Button {
+                onInteract()
+                switch label {
+                case "esc":
+                    KeyChord.press(HIDKey.escape, with: latched).forEach { client.sendFromKeyRow($0) }
+                    latched = []
+                case "tab":
+                    KeyChord.press(HIDKey.tab, with: latched).forEach { client.sendFromKeyRow($0) }
+                    latched = []
+                default: break
+                }
+            } label: {
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(minWidth: 30, minHeight: 30)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+            .tint(.primary)
+            .accessibilityLabel(label)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(on ? "\(label), held. Tap to release." : label)
     }
 
     private var fullBar: some View {
@@ -2240,7 +2307,7 @@ private struct TopBar: View {
                 .allowsHitTesting(!scaleOpen)
                 .tourTarget(.settings)
         }
-        return Group {
+        return GlassGroup(spacing: barGap) {
             if keyboardShown {
                 ScrollView(.horizontal, showsIndicators: false) {
                     row
@@ -2265,10 +2332,8 @@ private struct TopBar: View {
             VStack(spacing: metrics.buttonSpacing) {
                 Image(systemName: symbol)
                     .font(.system(size: 22))
-                    .foregroundStyle(open ? Palette.deckAccent : Palette.onDeck)
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(open ? Palette.deckAccent : Palette.onDeckMuted)
             }
         }
     }
@@ -2292,6 +2357,8 @@ enum Spotlight {
 /// A bar button: 66×66 in the roomy top bar, 64×58 in the compact one and the portrait window bar,
 /// 56×50 with a 14 pt radius in the outer display's portrait bar, and 50 pt tall with its share of
 /// the row's width in a phone's row 1.
+/// Unified bar button (`N2`): native `.bordered` / `.borderedProminent` (or `.glass` / `.glassProminent`
+/// inside `GlassGroup` when floating over the picture), vertical icon + caption.
 struct BarButton<Content: View>: View {
     let open: Bool
     let width: CGFloat
@@ -2300,6 +2367,7 @@ struct BarButton<Content: View>: View {
     let accessibilityLabel: String
     let action: () -> Void
     let content: () -> Content
+    @Environment(\.barOnGlass) private var onGlass
 
     init(open: Bool, width: CGFloat = 64, height: CGFloat = ControlSize.barButton, radius: CGFloat = Radius.md,
          accessibilityLabel: String,
@@ -2314,15 +2382,30 @@ struct BarButton<Content: View>: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            content()
-                .frame(width: width, height: height)
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(open ? Palette.deckAccentSoft : Palette.key))
-                .keyOutline(radius: radius, color: open ? Palette.deckAccent : Palette.keyEdge)
+        Group {
+            if onGlass {
+                Button(action: action) {
+                    content().frame(width: max(0, width - 12), height: max(0, height - 10))
+                }
+                .glassButton(prominent: open)
+                .buttonBorderShape(.roundedRectangle(radius: radius))
+            } else if open {
+                Button(action: action) {
+                    content().frame(width: max(0, width - 12), height: max(0, height - 10))
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: radius))
+                .tint(Color.accentColor)
+            } else {
+                Button(action: action) {
+                    content().frame(width: max(0, width - 12), height: max(0, height - 10))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: radius))
+            }
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(open ? .isSelected : [])
     }
 }
 
@@ -2367,8 +2450,6 @@ struct TextScaleControl: View {
     /// and a phone's row 1 the room it was laid out for (PhonePortraitLayout's `rulerSpans`).
     static let detentsEachSide = 2
     var sliderWidth: CGFloat { pointsPerStep * CGFloat(2 * Self.detentsEachSide) + Self.sliderInset * 2 }
-    /// How much of itself a dimmed Aa shows.
-    static let unavailableOpacity = Opacity.disabled
 
     @State private var live: Double = 1.0
     @State private var startValue: Double = 1.0
@@ -2381,20 +2462,19 @@ struct TextScaleControl: View {
             if let iconBox {
                 Text("Aa")
                     .font(.system(size: height >= 60 ? 19 : 17, weight: .semibold))
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
                     .frame(height: iconBox)
             } else {
                 Text("Aa")
                     .font(.system(size: height >= 60 ? 19 : 17, weight: .semibold))
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
             }
             Text(TextScale.title(at: position))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.onDeckMuted)
+                .foregroundStyle(.secondary)
         }
-        .opacity(available ? 1 : Self.unavailableOpacity)     // dimmed: Aa sizes a window, and none streams
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.key))
+        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
         .opacity(open ? 0 : 1)
         .overlay {
             // Centred on the button: the thumb is where the finger came down.
@@ -2471,18 +2551,21 @@ struct TextScaleControl: View {
         func x(_ value: Double) -> CGFloat { midX + CGFloat((value - live) / 0.25) * step }
         let steps = self.steps
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.deckAccentSoft)
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
             ZStack(alignment: .topLeading) {
-                Capsule().fill(Palette.onDeckMuted.opacity(0.35))
-                    .frame(width: step * CGFloat(steps.count - 1), height: 3)
-                    .offset(x: x(steps[0]), y: midY - 1.5)
+                Capsule().fill(Color.secondary.opacity(0.3))
+                    .frame(width: step * CGFloat(steps.count - 1), height: 4)
+                    .offset(x: x(steps[0]), y: midY - 2)
+                Capsule().fill(Color.accentColor)
+                    .frame(width: max(0, midX - x(steps[0])), height: 4)
+                    .offset(x: x(steps[0]), y: midY - 2)
                 ForEach(steps, id: \.self) { value in
-                    Rectangle().fill(Palette.onDeckMuted.opacity(0.6))
+                    Rectangle().fill(Color.secondary.opacity(0.55))
                         .frame(width: 2, height: 9)
                         .offset(x: x(value) - 1, y: midY - 4.5)
                     Text(value == TextScale.off ? "Off" : TextScale.number(value))
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(value == live ? Palette.onDeck : Palette.onDeckMuted)
+                        .foregroundStyle(value == live ? .primary : .secondary)
                         .frame(width: step, alignment: .center)
                         .offset(x: x(value) - step / 2, y: midY + 9)
                 }
@@ -2493,17 +2576,13 @@ struct TextScaleControl: View {
                                        .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
                                startPoint: .leading, endPoint: .trailing)
             )
-            Circle().fill(Palette.deckAccent)
+            Circle().fill(Color.white)
                 .frame(width: 22, height: 22)
-                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 .offset(x: midX - 11, y: midY - 11)
-            // The live value over the thumb, where the finger does not cover it. In a 50 pt ruler
-            // (a phone's row 1, the compact window bar) `midY - 34` put the top of its digits 2 pt
-            // outside the clip; it sits where the 58 pt bars put it (1 pt above the frame's top,
-            // the digits 2 pt inside), and in the taller bars as it always has.
             Text(TextScale.title(at: live))
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.onDeck)
+                .foregroundStyle(.primary)
                 .frame(width: 60, alignment: .center)
                 .offset(x: midX - 30, y: max(midY - 34, -1))
         }
@@ -2818,9 +2897,9 @@ struct WindowLightsMenu: View {
             ZStack {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform: dismiss)
                 HStack(spacing: Space.s2) {
-                    light(.close, Color(hex: 0xFF5F57), "xmark", "Close")
-                    light(.minimize, Color(hex: 0xFEBC2E), "minus", "Minimize")
-                    light(.fullScreen, Color(hex: 0x28C840), "arrow.up.left.and.arrow.down.right", "Full Screen")
+                    light(.close, Color(red: 1.0, green: 0.373, blue: 0.341), "xmark", "Close")
+                    light(.minimize, Color(red: 0.996, green: 0.737, blue: 0.18), "minus", "Minimize")
+                    light(.fullScreen, Color(red: 0.157, green: 0.784, blue: 0.251), "arrow.up.left.and.arrow.down.right", "Full Screen")
                 }
                 .padding(.horizontal, Space.s2)
                 .frame(width: w, height: h)
@@ -2843,7 +2922,7 @@ struct WindowLightsMenu: View {
                 }
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -2888,13 +2967,13 @@ private struct WindowThumbnail: View {
     private var card: some View {
         // A 2 pt halo with a 2 pt gap around the thumbnail.
         let halo = RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
-            .strokeBorder(Palette.deckAccent, lineWidth: 2)
+            .strokeBorder(Color.accentColor, lineWidth: 2)
             .padding(-4)
         return preview
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(lifted ? Palette.armed : Palette.keyEdge, lineWidth: lifted ? 2 : 1))
+                .strokeBorder(lifted ? Color.accentColor : Color(.separator), lineWidth: lifted ? 2 : 1))
             // The active halo sits under the app badge: the badge's bar-coloured ring then reads as
             // cutting through the halo, instead of the halo slicing across the icon. It follows the
             // thumbnail's own radius so both sizes keep the same 3 pt gap.
@@ -2921,9 +3000,9 @@ private struct WindowThumbnail: View {
                 .clipped()
         } else {
             ZStack {
-                Palette.key
+                Color(.secondarySystemGroupedBackground)
                 VStack(spacing: 0) {
-                    Palette.thumbTitleBar.opacity(0.85).frame(height: 9)
+                    Color(.tertiarySystemFill).frame(height: 9)
                     Spacer(minLength: 0)
                     AppIcon(image: icon, name: window.appName, size: max(18, height * 0.34),
                             radius: 5, fontSize: 10)
@@ -2942,7 +3021,7 @@ private struct WindowThumbnail: View {
         return AppIcon(image: icon, name: window.appName, size: badge, radius: corner,
                        fontSize: (badge * 0.42).rounded())
             .padding(2)
-            .background(Palette.deckRaised,
+            .background(Color(.systemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: corner + 2, style: .continuous))
     }
 }
@@ -2962,7 +3041,7 @@ struct AppIcon: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                Palette.iconFallback.overlay(
+                Color(.systemGray).overlay(
                     Text(String(name.prefix(2)))
                         .font(.system(size: fontSize, weight: .semibold))
                         .foregroundStyle(.white))
@@ -3061,7 +3140,6 @@ struct AppDrawer: View {
             .onAppear(perform: searchFromLaunchArguments)
             #endif
         }
-        .tint(Palette.accent)
     }
 
     private func appLabel(name: String, bundleID: String, detail: String?) -> some View {
@@ -3070,7 +3148,7 @@ struct AppDrawer: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.body).foregroundStyle(.primary)
                 if let detail {
-                    Text(detail).font(.subheadline).foregroundStyle(Palette.muted)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -3091,7 +3169,7 @@ struct AppDrawer: View {
                             .foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         if client.active == .window(window.id) {
-                            Image(systemName: "checkmark").foregroundStyle(Palette.accent)
+                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
                         }
                     }
                     .frame(minHeight: 44)
@@ -3121,7 +3199,7 @@ struct AppDrawer: View {
     private func header(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
             .padding(.horizontal, 12)

@@ -208,7 +208,116 @@ extension StreamClient {
         status = "Forgot \(name). It still lists this \(Self.deviceWord) until you remove it in DuoDeck’s Settings on the Mac."
     }
 
-    // MARK: Megawebs Account & Automatic Mac Auth Handoff
+    // MARK: Megawebs Account, Per-Account Local Scope & Automatic Mac Auth Handoff
+
+    private static let activeAccountScopeDefaultsKey = "DuoDeck.activeAccountScopeID"
+    private static let scopedSettingsKeys: [String] = [
+        SavedMacs.defaultsKey,
+        ConnectionList.groupsKey,
+        ConnectionList.styleKey,
+        "DuoDeck.personalControlDecks.v1",
+        "DuoDeck.selectedControlDeck.v1",
+        "DuoDeck.controlsBarMode.v1",
+        "DuoDeck.shortcutPreset",
+        "DuoDeck.shortcutsVisible",
+        "DuoDeck.screenTrackingMode",
+        "DuoDeck.pointerSensitivity",
+        "DuoDeck.precisionHoldZoom",
+        "DuoDeck.keyboardLift",
+        "DuoDeck.portraitFullScreen",
+        "DuoDeck.lockViewportSize",
+        "DuoDeck.topBarAutoHide",
+        "DuoDeck.transparentTopBar",
+        "DuoDeck.portraitSplitOffset",
+        "DuoDeck.focusMode",
+        "DuoDeck.haptics",
+        TopBarSizeMode.key,
+        StreamClient.largerPictureKey,
+        StreamClient.reverseScrollKey,
+        StreamClient.clipboardKey,
+        StreamClient.pasteRightAwayKey,
+        StreamClient.soundMutedKey,
+        ThumbnailHold.key,
+        FloatingKeyboard.key,
+        FloatingKeyboard.clearKey,
+        FloatingKeyboard.sizeKey,
+        BackScreenMode.key,
+        PointerSize.key,
+    ]
+
+    private static func scopeBucketKey(for scopeID: String) -> String {
+        "DuoDeck.accountScope.\(scopeID)"
+    }
+
+    private static func scopeInitializedKey(for userID: String) -> String {
+        "DuoDeck.accountScopeInitialized.\(userID)"
+    }
+
+    private static var localDeviceID: String {
+        if let vendor = UIDevice.current.identifierForVendor?.uuidString, !vendor.isEmpty {
+            return "ios-\(vendor)"
+        }
+        let defaultsKey = "DuoDeck.megawebsDeviceID"
+        if let existing = UserDefaults.standard.string(forKey: defaultsKey), !existing.isEmpty {
+            return existing
+        }
+        let generated = "ios-\(UUID().uuidString)"
+        UserDefaults.standard.set(generated, forKey: defaultsKey)
+        return generated
+    }
+
+    private func snapshotCurrentLiveDefaults(to scopeID: String) {
+        let d = UserDefaults.standard
+        var dict: [String: Any] = [:]
+        for key in Self.scopedSettingsKeys {
+            if let value = d.object(forKey: key) {
+                dict[key] = value
+            }
+        }
+        d.set(dict, forKey: Self.scopeBucketKey(for: scopeID))
+    }
+
+    private func restoreLiveDefaults(from scopeID: String) {
+        let d = UserDefaults.standard
+        let bucket = d.dictionary(forKey: Self.scopeBucketKey(for: scopeID)) ?? [:]
+        for key in Self.scopedSettingsKeys {
+            if let value = bucket[key] {
+                d.set(value, forKey: key)
+            } else {
+                d.removeObject(forKey: key)
+            }
+        }
+    }
+
+    /// Namespaces saved Macs, groups, control decks, and settings by signed-in user id (`A3`),
+    /// migrating local state on first sign-in and restoring the local default set on sign-out.
+    private func applyAccountScope(userId: String?, migrateLocalIfFirst: Bool) {
+        let d = UserDefaults.standard
+        let currentScope = d.string(forKey: Self.activeAccountScopeDefaultsKey) ?? "__local__"
+        let nextScope = userId ?? "__local__"
+        guard currentScope != nextScope else { return }
+
+        snapshotCurrentLiveDefaults(to: currentScope)
+        if let userId, migrateLocalIfFirst, !d.bool(forKey: Self.scopeInitializedKey(for: userId)) {
+            let localBucket = d.dictionary(forKey: Self.scopeBucketKey(for: "__local__")) ?? [:]
+            d.set(localBucket, forKey: Self.scopeBucketKey(for: userId))
+            d.set(true, forKey: Self.scopeInitializedKey(for: userId))
+        }
+        restoreLiveDefaults(from: nextScope)
+        d.set(nextScope, forKey: Self.activeAccountScopeDefaultsKey)
+
+        if !savedMacsSeeded {
+            savedMacs = SavedMacs.decode(d.string(forKey: SavedMacs.defaultsKey))
+        }
+        if !macGroupsSeeded {
+            macGroups = ConnectionList.decodeGroups(d.string(forKey: ConnectionList.groupsKey))
+        }
+        soundMuted = d.bool(forKey: StreamClient.soundMutedKey)
+        syncPreviews(to: connectionStyle)
+        recomputeMacs()
+        updateDiscovery()
+        NotificationCenter.default.post(name: .duoDeckAccountScopeChanged, object: nil)
+    }
 
     func restoreMegawebsAccount() {
         guard let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService) else { return }
@@ -228,19 +337,50 @@ extension StreamClient {
         do {
             let me = try await MegawebsAuthClient.fetchMe(token: token)
             if me.authenticated, let user = me.user, let app = me.app {
+                applyAccountScope(userId: user.id, migrateLocalIfFirst: true)
                 account = MegawebsAccountState(user: user, entitlement: app)
+                accountDevices = me.devices ?? []
                 authError = nil
                 pushAuthHandoffToConnectedMacIfNeeded()
+                await registerAndFetchAccountDevices(token: token)
             } else {
                 MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
                 account = nil
+                accountDevices = []
+                applyAccountScope(userId: nil, migrateLocalIfFirst: false)
             }
         } catch {
             // Keep cached account state on transient offline errors
         }
     }
 
-    func signInWithMegawebs() {
+    private func registerAndFetchAccountDevices(token: String) async {
+        guard MegawebsAuthClient.capabilities.devicesEndpoint else { return }
+        _ = try? await MegawebsAuthClient.registerDevice(
+            token: token,
+            deviceId: Self.localDeviceID,
+            deviceName: UIDevice.current.name,
+            platform: "ios"
+        )
+        if let list = try? await MegawebsAuthClient.fetchDevices(token: token) {
+            accountDevices = list
+        }
+    }
+
+    func revokeAccountDevice(_ deviceId: String) async {
+        guard let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService),
+              MegawebsAuthClient.capabilities.devicesEndpoint else { return }
+        do {
+            let revoked = try await MegawebsAuthClient.revokeDevice(token: token, deviceId: deviceId)
+            if revoked {
+                accountDevices.removeAll { $0.deviceId == deviceId }
+            }
+        } catch {
+            authError = "Could not remove device."
+        }
+    }
+
+    func signInWithMegawebs(ephemeral: Bool = false) {
         let pkce = MegawebsAuthClient.makePKCE()
         let url = MegawebsAuthClient.authorizeURL(pkce: pkce)
         let provider = IOSAuthPresentationProvider()
@@ -255,26 +395,40 @@ extension StreamClient {
                     self.authWorking = false
                     self.authPresentationProvider = nil
                 }
-                guard error == nil, let callbackURL,
+                if let error {
+                    let ns = error as NSError
+                    if !(ns.domain == ASWebAuthenticationSessionErrorDomain && ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue) {
+                        self.authError = "Sign in could not complete. Try again."
+                    }
+                    return
+                }
+                guard let callbackURL,
                       let items = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems,
                       let code = items.first(where: { $0.name == "code" })?.value else {
+                    self.authError = "Sign in could not complete. Try again."
                     return
                 }
                 do {
                     let tokenRes = try await MegawebsAuthClient.exchangeOAuthCode(code: code, verifier: pkce.verifier)
                     MegawebsAuthClient.saveToken(tokenRes.accessToken, service: Self.authKeychainService)
+                    self.applyAccountScope(userId: tokenRes.user.id, migrateLocalIfFirst: true)
                     self.account = MegawebsAccountState(user: tokenRes.user, entitlement: tokenRes.app)
                     self.authError = nil
                     self.authSyncedKey = nil
                     self.pushAuthHandoffToConnectedMacIfNeeded()
+                    await self.registerAndFetchAccountDevices(token: tokenRes.accessToken)
                 } catch {
                     self.authError = "Sign in could not complete. Try again."
                 }
             }
         }
         session.presentationContextProvider = provider
-        session.prefersEphemeralWebBrowserSession = false
+        session.prefersEphemeralWebBrowserSession = ephemeral
         session.start()
+    }
+
+    func switchAccountMegawebs() {
+        signInWithMegawebs(ephemeral: true)
     }
 
     func signOutMegawebs() {
@@ -282,14 +436,46 @@ extension StreamClient {
         let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService)
         MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
         account = nil
+        accountDevices = []
         authError = nil
         authSyncedKey = nil
+        applyAccountScope(userId: nil, migrateLocalIfFirst: false)
         let data = Wire.encode(AuthSyncMessage(action: .signOut, userId: userId))
         if connected {
             send(.authSync, payload: data)
         }
         if let token {
             Task { await MegawebsAuthClient.signOut(token: token) }
+        }
+    }
+
+    func deleteAccountMegawebs() async -> Bool {
+        guard let userId = account?.user.id,
+              let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService),
+              MegawebsAuthClient.capabilities.deleteAccountEndpoint else {
+            authError = "Account deletion is unavailable right now."
+            return false
+        }
+        authDeleting = true
+        authError = nil
+        defer { authDeleting = false }
+        do {
+            try await MegawebsAuthClient.deleteAccount(token: token)
+            let d = UserDefaults.standard
+            d.removeObject(forKey: Self.scopeBucketKey(for: userId))
+            d.removeObject(forKey: Self.scopeInitializedKey(for: userId))
+            MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
+            account = nil
+            accountDevices = []
+            authSyncedKey = nil
+            applyAccountScope(userId: nil, migrateLocalIfFirst: false)
+            if connected {
+                send(.authSync, payload: Wire.encode(AuthSyncMessage(action: .signOut, userId: userId)))
+            }
+            return true
+        } catch {
+            authError = "Could not delete account. Please sign in again and retry."
+            return false
         }
     }
 
@@ -549,6 +735,12 @@ extension StreamClient {
             old.cancel()
         }
         hostName = name
+        if why != .automatic {
+            activeConnectMacID = macID
+            activeConnectMacName = name
+            dialFailureMessage = nil
+            dialFailureMacID = nil
+        }
         status = why == .automatic ? "Reconnecting to \(name) remotely…" : "Connecting to \(name) remotely…"
         let candidates = RemoteDialPolicy.order(mac.allAddresses, remotePort: mac.remotePort, lastWorked: mac.lastWorked,
                                                 localIPv4: Self.localIPv4Networks())
@@ -622,6 +814,21 @@ extension StreamClient {
     func cancelRemoteDial() {
         remoteDial?.cancel()
         remoteDial = nil
+    }
+
+    /// Cancels an active manual dial or pairing attempt (`IdlePane` Cancel button, E6).
+    func cancelConnectionAttempt() {
+        cancelRemoteDial()
+        cancelPairing()
+        if !connected, let c = connection {
+            connection = nil
+            c.cancel()
+        }
+        activeConnectMacID = nil
+        activeConnectMacName = nil
+        dialFailureMessage = nil
+        dialFailureMacID = nil
+        status = Self.lookingOnNetwork
     }
 
     /// The first attempt to reach `.ready`: the session connection, not yet `connected`: with TLS
@@ -707,6 +914,10 @@ extension StreamClient {
             pairing = .idle
             status = failure == .remoteOff ? words : "\(name) is saved. Tap it to connect."
         case .tap, .connectRemotely, .launchArgument:
+            activeConnectMacID = nil
+            activeConnectMacName = nil
+            dialFailureMessage = words
+            dialFailureMacID = macID
             status = words
         }
         discoveryChanged()
@@ -1357,6 +1568,10 @@ extension StreamClient {
         afterPairingWatch = watch
         DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: watch)
     }
+}
+
+extension Notification.Name {
+    static let duoDeckAccountScopeChanged = Notification.Name("DuoDeck.accountScopeChanged")
 }
 
 /// The remote port devices assume when a typed address has none (the host's HostConfig is not

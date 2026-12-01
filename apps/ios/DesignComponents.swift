@@ -1,15 +1,31 @@
 import SwiftUI
-import UIKit
 import StreamProtocol
 
-// The design system's components that are drawn rather than the system's: Callout, the plan badge,
-// the glyph tile of a row, the pairing code field, and the Account & Plan and DuoDeck Pro sections
-// (components/Callout, StatusBadge, MacRow, CodeField, AccountCard, ProGate).
+// Reusable Native Glass components matching DUODECK/project/components/*.md and FAMILY_RULES.md.
 
-// MARK: - Callout
+/// Helper for formatting and validating 12-digit Mac pairing codes in native `TextField`s (`R8`).
+enum PairingCodeInput {
+    static let placeholder = "0000 0000 0000"
 
-/// What happened and what to do about it, in the place it concerns: a glyph, a sentence or two and
-/// at most one action. The text stays `Palette.text`; only the glyph takes the tone.
+    static func grouped(_ text: String) -> String {
+        let digits = text.filter { $0.isASCII && $0.isNumber }.prefix(12)
+        var groups: [Substring] = []
+        var i = digits.startIndex
+        while i < digits.endIndex {
+            let end = digits.index(i, offsetBy: 4, limitedBy: digits.endIndex) ?? digits.endIndex
+            groups.append(digits[i..<end])
+            i = end
+        }
+        return groups.joined(separator: " ")
+    }
+
+    static func isComplete(_ text: String) -> Bool {
+        text.filter { $0.isASCII && $0.isNumber }.count == 12
+    }
+}
+
+/// Flat inline notice built as a grouped-list row (`components/Callout`): `Label` toned by symbol
+/// and semantic system colours, on `secondarySystemGroupedBackground`, no shadow or custom border.
 struct Callout<Action: View>: View {
     enum Tone { case info, warning, success }
 
@@ -17,86 +33,70 @@ struct Callout<Action: View>: View {
     let text: String
     @ViewBuilder var action: () -> Action
 
+    init(tone: Tone = .info, text: String, @ViewBuilder action: @escaping () -> Action = { EmptyView() }) {
+        self.tone = tone
+        self.text = text
+        self.action = action
+    }
+
     private var symbol: String {
         switch tone {
-        case .info: return "info.circle"
+        case .info: return "info.circle.fill"
         case .warning: return "exclamationmark.triangle.fill"
         case .success: return "checkmark.circle.fill"
         }
     }
 
-    private var glyph: Color {
+    private var symbolColor: Color {
         switch tone {
-        case .info: return Palette.muted
-        case .warning: return Palette.warn
-        case .success: return Palette.ok
-        }
-    }
-
-    private var fill: Color {
-        switch tone {
-        case .info: return Palette.bar
-        case .warning: return Palette.warnSoft
-        case .success: return Palette.okSoft
+        case .info: return .secondary
+        case .warning: return .orange
+        case .success: return .green
         }
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
-            Image(systemName: symbol)
-                .foregroundStyle(glyph)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.s2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            Label {
                 Text(text)
-                    .foregroundStyle(Palette.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                action()
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
+            } icon: {
+                Image(systemName: symbol)
+                    .foregroundStyle(symbolColor)
             }
-            Spacer(minLength: 0)
+            action()
+                .font(.subheadline.weight(.semibold))
+                .tint(Color.accentColor)
         }
-        .font(.subheadline)
-        .padding(Space.s4)
+        .padding(.vertical, Space.s3)
+        .padding(.horizontal, Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(fill, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 }
 
-extension Callout where Action == EmptyView {
-    init(tone: Tone = .info, text: String) {
-        self.init(tone: tone, text: text) { EmptyView() }
-    }
-}
-
-// MARK: - Plan badge and glyph tile
-
-/// The plan in a capsule: DuoDeck Pro on the accent's soft fill, Free muted. With `lock`, the badge
-/// a feature of the plan carries: a lock while the plan is Free, a checkmark once it is Pro.
+/// Small tier pill (`Free` / `Pro`) on system fill or soft tint (`components/StatusBadge`, `R9`).
 struct PlanBadge: View {
     let pro: Bool
-    /// A feature's badge (ProGate): always says DuoDeck Pro, with the lock or the checkmark.
     var feature = false
 
     var body: some View {
-        HStack(spacing: Space.s1) {
-            if feature {
-                Image(systemName: pro ? "checkmark" : "lock.fill")
-                    .font(.caption2.weight(.bold))
-                    .accessibilityHidden(true)
-            }
-            Text(feature || pro ? "DuoDeck Pro" : "Free")
-        }
-        .font(.caption.weight(.semibold))
-        .padding(.horizontal, Space.s2)
-        .padding(.vertical, Space.s1)
-        .foregroundStyle(feature || pro ? Palette.accent : Palette.muted)
-        .background(feature || pro ? Palette.accentSoft : Palette.control, in: Capsule())
-        .accessibilityLabel(feature ? (pro ? "Included in DuoDeck Pro" : "Needs DuoDeck Pro") : (pro ? "DuoDeck Pro" : "Free"))
+        Text(pro || feature ? "Pro" : "Free")
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, Space.s2)
+            .padding(.vertical, 3)
+            .foregroundStyle(feature || pro ? Color.accentColor : .secondary)
+            .background(
+                feature || pro ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill),
+                in: Capsule()
+            )
+            .accessibilityLabel(feature ? "Included in DuoDeck Pro" : (pro ? "DuoDeck Pro" : "Free tier"))
     }
 }
 
-/// The tinted glyph tile at the start of a row.
+/// 29 pt icon tile used inside grouped Settings/Account rows (`components/GroupedList`, `R10`).
 struct GlyphTile: View {
     let symbol: String
     var muted = false
@@ -104,212 +104,454 @@ struct GlyphTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .medium))
-            .foregroundStyle(muted ? Palette.muted : Palette.accent)
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(muted ? .secondary : Color.accentColor)
             .frame(width: size, height: size)
-            .background(muted ? Palette.control : Palette.accentSoft,
-                        in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
+            .background(
+                muted ? Color(.tertiarySystemFill) : Color.accentColor.opacity(0.14),
+                in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous)
+            )
             .accessibilityHidden(true)
     }
 }
 
-// MARK: - Code field
+/// Moment-of-need Megawebs sign-in sheet (`components/SignInScreen`, `A1`, `N10`, `D2`).
+struct SignInScreen: View {
+    @ObservedObject var client: StreamClient
+    var splitAcrossFold: FoldInfo? = nil
+    @Environment(\.dismiss) private var dismiss
 
-/// The pairing code as the Mac prints it: 12 digits in three groups of four, over one hidden number
-/// pad field. A pasted code is taken with or without spaces. `text` keeps the grouped form
-/// ("4829 1355 7208") the pairing calls already take; `complete` runs once the twelfth digit is in.
-struct CodeField: View {
-    enum Status: Equatable { case normal, error, done }
-
-    @Binding var text: String
-    var status: Status = .normal
-    var disabled = false
-    var complete: () -> Void = {}
-
-    @FocusState private var focused: Bool
-
-    private var digits: [Character] { Array(text.filter { $0.isASCII && $0.isNumber }.prefix(12)) }
-    /// The group being typed: the first that is not full.
-    private var activeGroup: Int { min(2, digits.count / 4) }
+    private static let reasons: [(symbol: String, title: String, detail: String)] = [
+        ("sparkles", "Your plan on every device", "DuoDeck Pro follows your account."),
+        ("desktopcomputer", "Your Macs on every device", "Saved Macs sync to your other iPhone or iPad."),
+        ("laptopcomputer.and.iphone", "Your Mac signs in by itself", "Signing in here signs in the connected Mac."),
+    ]
 
     var body: some View {
-        ZStack {
-            // The field that takes the keyboard: there, never seen.
-            TextField("", text: $text)
-                .keyboardType(CodeField.keyboard)
-                .textContentType(.oneTimeCode)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focused)
-                .foregroundStyle(.clear)
-                .tint(.clear)
-                .opacity(0.02)
-                .accessibilityLabel("Pairing code")
-                .accessibilityValue(digits.isEmpty ? "Empty" : digits.map(String.init).joined(separator: " "))
-                .disabled(disabled)
-            HStack(spacing: Space.s3) {
-                ForEach(0..<3, id: \.self) { group in
-                    well(group)
+        Group {
+            if let band = splitAcrossFold?.horizontalBand {
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .global)
+                    let above = max(0, band.minY - frame.minY - ControlSize.foldClearance)
+                    let below = max(0, frame.maxY - band.maxY - ControlSize.foldClearance)
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            reasonsHeader
+                                .padding(.horizontal, Space.s5)
+                                .padding(.vertical, Space.s4)
+                        }
+                        .frame(height: above)
+                        Spacer(minLength: band.height + ControlSize.foldClearance * 2)
+                        VStack(spacing: Space.s3) {
+                            actionsBlock
+                        }
+                        .padding(.horizontal, Space.s5)
+                        .padding(.vertical, Space.s4)
+                        .frame(height: below, alignment: .top)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.systemGroupedBackground))
+                }
+            } else {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Space.s6) {
+                            reasonsHeader
+                            actionsBlock
+                        }
+                        .padding(Space.s5)
+                    }
+                    .background(Color(.systemGroupedBackground))
+                    .navigationTitle("Account")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { dismiss() }
+                        }
+                    }
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { if !disabled { focused = true } }
-            .accessibilityHidden(true)
         }
-        .frame(height: 56)
-        .onChange(of: text) { old, typed in
-            let grouped = CodeField.grouped(typed)
-            if grouped != typed { text = grouped; return }
-            let count = typed.filter(\.isNumber).count
-            if count == 12, old.filter(\.isNumber).count < 12 { complete() }
+        .presentationDetents([.medium, .large])
+        .onChange(of: client.account) { _, account in
+            if account != nil { dismiss() }
         }
     }
 
-    private func well(_ group: Int) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-        let start = group * 4
-        let typed = digits.count > start ? String(digits[start..<min(digits.count, start + 4)]) : ""
-        let active = focused && status == .normal && group == activeGroup && digits.count < 12
-        let edge: Color = {
-            switch status {
-            case .error: return Palette.warn
-            case .done: return Palette.ok
-            case .normal: return active ? Palette.accent : Palette.borderControl
+    private var reasonsHeader: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text("Sign in with Megawebs")
+                    .font(.title2.weight(.semibold))
+                Text("Optional. DuoDeck always works over your network without an account.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        }()
-        return HStack(spacing: 0) {
-            Text(typed).foregroundStyle(Palette.text)
-            Text(String(repeating: "0", count: 4 - typed.count)).foregroundStyle(Palette.muted.opacity(typed.isEmpty ? 1 : 0.55))
+            VStack(spacing: 0) {
+                ForEach(Array(Self.reasons.enumerated()), id: \.offset) { index, reason in
+                    HStack(alignment: .top, spacing: Space.s3) {
+                        GlyphTile(symbol: reason.symbol)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(reason.title)
+                                .font(.body.weight(.medium))
+                            Text(reason.detail)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, Space.s3)
+                    .padding(.horizontal, Space.s4)
+                    if index < Self.reasons.count - 1 {
+                        Divider().padding(.leading, Space.s4 + ControlSize.iconTile + Space.s3)
+                    }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         }
-        .font(.system(size: 22, weight: .regular, design: .monospaced).monospacedDigit())
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.control, in: shape)
-        .overlay(shape.strokeBorder(edge, lineWidth: active || status != .normal ? 2 : 1))
     }
 
-    /// The number pad on a phone; on an iPad the docked keyboard's numbers (the floating number pad
-    /// swallows the next tap outside it).
-    static var keyboard: UIKeyboardType {
-        UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad
+    private var actionsBlock: some View {
+        VStack(spacing: Space.s3) {
+            if let error = client.authError {
+                Callout(tone: .warning, text: error)
+            }
+            if client.authWorking {
+                HStack(spacing: Space.s2) {
+                    ProgressView()
+                    Text("Signing in…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: ControlSize.hit)
+            } else {
+                GlassButton(title: "Sign in with Megawebs", systemImage: "person.badge.key.fill", prominent: true, fullWidth: true) {
+                    client.signInWithMegawebs()
+                }
+            }
+            Button("Continue Without an Account") {
+                dismiss()
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: ControlSize.hit)
+            .tint(Color.accentColor)
+        }
     }
-
-    /// "4829 1355 7208" as it is typed or pasted: digits only, at most 12, in groups of 4.
-    static func grouped(_ text: String) -> String {
-        let digits = text.filter { $0.isASCII && $0.isNumber }.prefix(12)
-        return stride(from: 0, to: digits.count, by: 4).map { i -> String in
-            let start = digits.index(digits.startIndex, offsetBy: i)
-            return String(digits[start..<digits.index(start, offsetBy: min(4, digits.count - i))])
-        }.joined(separator: " ")
-    }
-
-    /// Whether the text holds all 12 digits.
-    static func isComplete(_ text: String) -> Bool { text.filter { $0.isASCII && $0.isNumber }.count == 12 }
 }
 
-// MARK: - Account & Plan
-
-/// Account & Plan: the one section that knows about the optional Megawebs account and the DuoDeck
-/// Pro plan. A standard grouped section, last on Macs and before Disconnect in Settings. Local
-/// control never waits on it.
+/// Shared grouped `"Account"` section matching iOS and Mac (`components/AccountSection`, `A2`, `A7`, `A8`, `N6`).
 struct AccountSection: View {
     @ObservedObject var client: StreamClient
-    /// The Mac a session is connected to, for the line that says where the plan syncs; nil on Macs.
     var mac: String? = nil
+
+    @State private var showSignIn = false
+    @State private var confirmSignOut = false
+    @State private var confirmDelete = false
+    @Environment(\.duoFold) private var duoFold
+
+    private var deviceWord: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    }
+
+    private var signOutPrompt: String {
+        if let mac, !mac.isEmpty {
+            return "Sign out of DuoDeck on this \(deviceWord) and on \(mac)?"
+        }
+        return "Sign out of DuoDeck on this \(deviceWord)?"
+    }
 
     var body: some View {
         Section {
             if let account = client.account {
-                LabeledContent {
-                    PlanBadge(pro: account.isPro)
-                } label: {
-                    Text(account.user.email).font(.headline).foregroundStyle(Palette.text)
-                }
-                Text(account.isPro ? "DuoDeck Pro active · syncs automatically to \(mac ?? "your Mac")."
-                                   : "Free local mode active · sign in syncs across your devices.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.muted)
-                Button("Refresh") { client.refreshMegawebsAccount() }
-                Button("Sign out", role: .destructive) { client.signOutMegawebs() }
-                    .foregroundStyle(Palette.danger)
-            } else {
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    Text("Megawebs account").font(.headline).foregroundStyle(Palette.text)
-                    Text("Optional. Local control is always free; signing in syncs your plan to your Mac automatically.")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button {
-                    client.signInWithMegawebs()
-                } label: {
-                    HStack(spacing: Space.s2) {
-                        if client.authWorking { ProgressView().controlSize(.small) }
-                        Text(client.authWorking ? "Signing in…" : "Sign in with Megawebs")
+                HStack(spacing: Space.s3) {
+                    accountAvatar(account.user)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayName(for: account.user))
+                            .font(.headline)
+                        Text(account.user.email)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                    .frame(maxWidth: .infinity)
+                    Spacer()
+                    PlanBadge(pro: account.isPro)
                 }
-                .prominentAction()
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
+                .padding(.vertical, 2)
+
+                NavigationLink {
+                    ProPlansScreen(client: client)
+                } label: {
+                    LabeledContent("Plan", value: account.tierLabel)
+                }
+
+                NavigationLink {
+                    AccountDevicesScreen(client: client)
+                } label: {
+                    LabeledContent(
+                        "Macs and devices",
+                        value: "\(client.accountDevices.count)"
+                    )
+                }
+
+                Button {
+                    client.refreshMegawebsAccount()
+                } label: {
+                    HStack {
+                        Text("Refresh")
+                        Spacer()
+                        if client.authWorking { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(client.authWorking || client.authDeleting)
+
+                Button("Switch Account…") {
+                    client.switchAccountMegawebs()
+                }
+                .disabled(client.authWorking || client.authDeleting)
+
+                Button("Sign Out", role: .destructive) {
+                    confirmSignOut = true
+                }
+                .disabled(client.authDeleting)
+                .confirmationDialog(signOutPrompt, isPresented: $confirmSignOut, titleVisibility: .visible) {
+                    Button("Sign Out", role: .destructive) {
+                        client.signOutMegawebs()
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+
+                Button("Delete Account…", role: .destructive) {
+                    confirmDelete = true
+                }
+                .disabled(client.authDeleting)
+                .confirmationDialog(
+                    "Delete this account? Your plan and synced Macs are removed from every device.",
+                    isPresented: $confirmDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Account", role: .destructive) {
+                        Task { _ = await client.deleteAccountMegawebs() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+            } else {
+                HStack(spacing: Space.s3) {
+                    GlyphTile(symbol: "person.crop.circle", muted: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Not signed in")
+                            .font(.headline)
+                        Text("Sign in to keep your plan and Macs together.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+
+                Button("Sign in with Megawebs") {
+                    showSignIn = true
+                }
+                .tint(Color.accentColor)
                 .disabled(client.authWorking)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+
+                NavigationLink {
+                    ProPlansScreen(client: client)
+                } label: {
+                    LabeledContent("Plan", value: "Free")
+                }
             }
-        } header: {
-            Text("Account & Plan")
-        } footer: {
+
             if let error = client.authError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
-                    .foregroundStyle(Palette.warn)
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Account")
+        } footer: {
+            if client.account != nil {
+                Text("Deletes your Megawebs account and removes synced Macs from every device.")
+            } else {
+                Text("Optional. DuoDeck always works over your network without an account.")
             }
         }
-        .textCase(nil)
+        .sheet(isPresented: $showSignIn) {
+            SignInScreen(client: client, splitAcrossFold: duoFold.horizontalBand != nil ? duoFold : nil)
+        }
+    }
+
+    private func displayName(for user: MegawebsUser) -> String {
+        let trimmed = user.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? user.email : trimmed
+    }
+
+    private func accountAvatar(_ user: MegawebsUser) -> some View {
+        let source = displayName(for: user)
+        let letter = source.first.map { String($0).uppercased() } ?? "M"
+        return Text(letter)
+            .font(.headline)
+            .foregroundStyle(Color.accentColor)
+            .frame(width: ControlSize.iconTile, height: ControlSize.iconTile)
+            .background(Color.accentColor.opacity(0.14), in: Circle())
+            .accessibilityHidden(true)
     }
 }
 
-/// DuoDeck Pro: what the plan covers, each feature with the plan badge (a lock while the plan is
-/// Free, a checkmark once it is Pro). It lists; it gates nothing. Purchases are off in
-/// store/product.json, so there are no plan options and no price here.
+/// Registered Megawebs devices & per-account Saved Macs summary (`A2`, `A4`).
+struct AccountDevicesScreen: View {
+    @ObservedObject var client: StreamClient
+
+    var body: some View {
+        List {
+            Section {
+                if client.accountDevices.isEmpty {
+                    Text("No devices registered on this account yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(client.accountDevices) { device in
+                        HStack(spacing: Space.s3) {
+                            GlyphTile(symbol: device.platform == "macos" ? "laptopcomputer" : "iphone")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(device.deviceName)
+                                    .font(.body)
+                                Text(device.platform.capitalized)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button("Remove", role: .destructive) {
+                                Task { await client.revokeAccountDevice(device.deviceId) }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Signed-in devices")
+            }
+
+            Section {
+                if client.savedMacs.isEmpty {
+                    Text("No saved Macs in this account on this device.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(client.savedMacs) { mac in
+                        LabeledContent(client.displayName(mac.macID), value: "Saved locally")
+                    }
+                }
+            } header: {
+                Text("Saved Macs")
+            } footer: {
+                Text("Saved Macs stay isolated per Megawebs account on this device. Cross-device Mac list sync is not enabled on the account service yet.")
+            }
+        }
+        .navigationTitle("Macs and devices")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { client.refreshMegawebsAccount() }
+    }
+}
+
+/// Presentation-only DuoDeck Pro plans & features screen (`components/ProPlans`, `A5`, `A6` — purchases stay OFF).
+struct ProPlansScreen: View {
+    @ObservedObject var client: StreamClient
+
+    private static let plans: [(id: String, title: String, subtitle: String, price: String)] = [
+        ("duodeck.pro.monthly", "Monthly", "Flexible monthly plan", "€4.99"),
+        ("duodeck.pro.annual", "Annual", "Billed yearly", "€29.99"),
+        ("duodeck.pro.lifetime", "Lifetime", "One-time unlock", "€59.99"),
+    ]
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(client.isPro ? "DuoDeck Pro" : "Free")
+                            .font(.headline)
+                        Text(client.account?.user.email ?? "Local mode")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Color.accentColor)
+                }
+            } header: {
+                Text("Current plan")
+            }
+
+            Section {
+                ForEach(Self.plans, id: \.id) { plan in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(plan.title)
+                                .font(.body)
+                            Text(plan.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(plan.price)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("DuoDeck Pro plans")
+            } footer: {
+                Text("Purchases are turned off in this build.")
+            }
+
+            ProSection(account: client.account)
+        }
+        .navigationTitle("Plan")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// DuoDeck Pro presentation list (presentation only; gating & purchases stay OFF).
 struct ProSection: View {
     let account: MegawebsAccountState?
 
-    /// The four features the plan names, by the entitlement's keys.
     static let features: [(key: String, title: String, symbol: String)] = [
-        ("remote_access", "Remote Access", "globe"),
-        ("virtual_display", "Virtual Display", "display"),
-        ("audio_streaming", "Audio Streaming", "speaker.wave.2"),
-        ("cloud_device_sync", "Auto Mac Sync", "arrow.triangle.2.circlepath"),
+        ("remote_access", "Remote Access (Away from Home)", "network"),
+        ("virtual_display", "Virtual Display", "display.2"),
+        ("send_audio", "Mac Audio Streaming", "speaker.wave.2"),
+        ("touch_control_decks", "Custom Control Decks", "square.grid.2x2"),
     ]
 
     var body: some View {
         Section {
-            ForEach(Self.features, id: \.key) { feature in
-                LabeledContent {
-                    PlanBadge(pro: account?.hasFeature(feature.key) ?? false, feature: true)
-                } label: {
-                    Label(feature.title, systemImage: feature.symbol)
+            ForEach(Self.features, id: \.key) { item in
+                HStack(spacing: Space.s3) {
+                    GlyphTile(symbol: item.symbol, muted: false)
+                    Text(item.title)
+                        .font(.body)
+                    Spacer()
+                    PlanBadge(pro: account?.isPro == true, feature: true)
                 }
             }
         } header: {
             Text("DuoDeck Pro")
         } footer: {
-            Text("Pairing, streaming on your network, the trackpad, keys and shortcuts are free and need no account.")
+            Text("Manage your plan on megawebs.com. Core local streaming and input controls always remain free.")
         }
-        .textCase(nil)
     }
 }
 
-/// Account & Plan as its own page (pushed from Macs; the trailing page on the open Duo).
 struct AccountPlanPage: View {
     @ObservedObject var client: StreamClient
 
     var body: some View {
-        Form {
-            ProSection(account: client.account)
+        List {
             AccountSection(client: client)
+            ProSection(account: client.account)
         }
-        .navigationTitle("Account & Plan")
+        .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

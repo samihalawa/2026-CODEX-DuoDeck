@@ -59,22 +59,22 @@ struct CodeScanner: View {
             ZStack {
                 // The viewfinder is dark in both appearances; refused, it is an outlined well.
                 if denied {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.control)
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.borderControl, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(.separator), lineWidth: 1)
                 } else {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.panel)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black)
                 }
                 if denied {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("DuoDeck can’t use the camera. Enter the code instead, or allow the camera in Settings.")
                             .font(.system(size: 15))
-                            .foregroundStyle(Palette.text)
+                            .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Open Settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
+                        .foregroundStyle(Color.accentColor)
                         .frame(minHeight: 44)
                     }
                     .padding(16)
@@ -90,10 +90,10 @@ struct CodeScanner: View {
                     Frame()
                     Image(systemName: "qrcode.viewfinder")
                         .font(.system(size: 44, weight: .light))
-                        .foregroundStyle(Palette.onDeckMuted)
+                        .foregroundStyle(Color.white.opacity(0.7))
                 }
                 if !denied {
-                    // The caption sits inside the viewfinder, at its foot: amber for a wrong code.
+                    // The caption sits inside the viewfinder, at its foot: orange for a wrong code.
                     VStack {
                         Spacer(minLength: 0)
                         HStack(spacing: 4) {
@@ -101,7 +101,7 @@ struct CodeScanner: View {
                             Text(caption)
                         }
                         .font(.footnote.weight(notDuoDeck ? .semibold : .regular))
-                        .foregroundStyle(notDuoDeck ? Palette.armed : Palette.onDeck)
+                        .foregroundStyle(notDuoDeck ? Color.orange : Color.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Color.black.opacity(0.58), in: Capsule(style: .continuous))

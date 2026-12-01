@@ -193,8 +193,6 @@ struct BackScreenSurface: View {
             case .mirror, .mirrorFill:
                 let fill = (mode == .mirrorFill)
                 if !fill {
-                    // Whatever the picture's shape leaves is a soft glow in DuoDeck's colour, never bare black.
-                    mirrorBackdrop
                     VStack(spacing: 8) {
                         Spacer()
                         HStack(spacing: 8) {
@@ -221,8 +219,7 @@ struct BackScreenSurface: View {
                 BackPad(client: client, speed: CGFloat(speed), zoom: true)
             }
         }
-        // The Mac's picture, the pad and the words lay out in what the case leaves; the backdrops fill
-        // the whole screen.
+        // The Mac's picture, the pad and the words lay out in what the case leaves.
         .modifier(ShiftLeftEdgeInset())
         .background(Color.black)
         .ignoresSafeArea()
@@ -233,28 +230,11 @@ struct BackScreenSurface: View {
         .onDisappear { client.setBackPad(false) }
     }
 
-    /// Behind the fitted picture: a slow glow where the margins are.
-    private var mirrorBackdrop: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            ZStack {
-                LinearGradient(colors: [Palette.accent.opacity(0.26), .black, Palette.accent.opacity(0.16)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [Palette.accent.opacity(0.22 + 0.08 * sin(t * 0.8)), .clear],
-                               center: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.23), y: 0.5 + 0.3 * sin(t * 0.19)),
-                               startRadius: 0, endRadius: 420)
-                    .blendMode(.plusLighter)
-            }
-            .ignoresSafeArea()
-        }
-        .allowsHitTesting(false)
-    }
-
     /// Before a Mac is connected: the mark, so the screen is plainly DuoDeck's.
     private var idle: some View {
         VStack(spacing: 14) {
             DuoDeckMark(size: 72)
-            Text("DuoDeck").font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(.white)
+            Text("DuoDeck").font(.title2.weight(.bold)).foregroundStyle(.white)
             Text("Connect to your Mac to use this screen").font(.footnote).foregroundStyle(.white.opacity(0.6))
         }
         // Never cut: a long word or name shrinks to fit what shows.
@@ -265,64 +245,28 @@ struct BackScreenSurface: View {
 
     /// The zoom dial: how far in the front picture is, live, and how to drive it.
     private var zoomBackdrop: some View {
-        ZStack {
-            LinearGradient(colors: [Palette.accent.opacity(0.18), .black], startPoint: .bottom, endPoint: .top)
-                .ignoresSafeArea()
-            TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
-                let scale = client.pictureZoom?.zoom.scale ?? 1
-                let level = (scale - 1) / (StreamZoom.maxScale - 1)
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .stroke(.white.opacity(0.12), lineWidth: 10)
-                        Circle()
-                            .trim(from: 0, to: max(0.02, level))
-                            .stroke(Palette.accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .shadow(color: Palette.accent.opacity(0.9), radius: 14)
-                        Text(String(format: "%.1f×", scale))
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                    .frame(width: 132, height: 132)
-                    Text("Slide up to zoom in · down to zoom out")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
-                    Text("Pinch works too · Double-tap for the whole screen\nThe zoom follows the pointer you move on the front")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.35))
-                        .multilineTextAlignment(.center)
+        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+            let scale = client.pictureZoom?.zoom.scale ?? 1
+            let level = (scale - 1) / (StreamZoom.maxScale - 1)
+            VStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .stroke(.white.opacity(0.12), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: max(0.02, level))
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text(String(format: "%.1f×", scale))
+                        .font(.largeTitle.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.85))
                 }
-                // Never cut: a long word or name shrinks to fit what shows.
-                .minimumScaleFactor(0.6)
-                .multilineTextAlignment(.center)
-                .padding(24)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// Faint, so the pad reads as a surface without lighting the room behind the holder.
-    private var padBackdrop: some View {
-        ZStack {
-            LinearGradient(colors: [Palette.accent.opacity(0.22), .black], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                RadialGradient(colors: [Palette.accent.opacity(0.28 + 0.12 * sin(t * 1.1)), .clear],
-                               center: UnitPoint(x: 0.5 + 0.25 * cos(t * 0.35), y: 0.45 + 0.2 * sin(t * 0.27)),
-                               startRadius: 0, endRadius: 360)
-                    .blendMode(.plusLighter)
-                    .ignoresSafeArea()
-            }
-            VStack(spacing: 14) {
-                DuoDeckMark(size: 64).opacity(0.55)
-                Text("Trackpad")
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
+                .frame(width: 132, height: 132)
+                Text("Slide up to zoom in · down to zoom out")
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.55))
-                Text("One finger moves · Two fingers scroll · Tap to click")
-                    .font(.footnote)
+                Text("Pinch works too · Double-tap for the whole screen\nThe zoom follows the pointer you move on the front")
+                    .font(.caption)
                     .foregroundStyle(.white.opacity(0.35))
                     .multilineTextAlignment(.center)
             }
@@ -331,6 +275,25 @@ struct BackScreenSurface: View {
             .multilineTextAlignment(.center)
             .padding(24)
         }
+        .allowsHitTesting(false)
+    }
+
+    /// Plain black trackpad surface on the back screen (`R12`).
+    private var padBackdrop: some View {
+        VStack(spacing: 14) {
+            DuoDeckMark(size: 64).opacity(0.55)
+            Text("Trackpad")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.55))
+            Text("One finger moves · Two fingers scroll · Tap to click")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.35))
+                .multilineTextAlignment(.center)
+        }
+        // Never cut: a long word or name shrinks to fit what shows.
+        .minimumScaleFactor(0.6)
+        .multilineTextAlignment(.center)
+        .padding(24)
         .allowsHitTesting(false)
     }
 }
@@ -523,31 +486,17 @@ private struct BackPad: UIViewRepresentable {
     static func dismantleUIView(_ view: BackPadView, coordinator: ()) { view.setZoom(nil) }
 }
 
-/// Holds the pad, keeps its mapping current as either screen turns, and draws the glow under fingers.
+/// Holds the pad and keeps its mapping current as either screen turns.
 final class BackPadView: UIView, UIGestureRecognizerDelegate {
     let pad = TrackpadSurface(frame: .zero)
     private var lastKey = ""
-    private let glow = CALayer()
-    private let watcher = BackTouchWatcher()
-    private var lastSpark: [ObjectIdentifier: CGPoint] = [:]
-    #if DEBUG
-    private var strokeStart: [ObjectIdentifier: CGPoint] = [:]
-    #endif
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         pad.backgroundColor = .clear
         isMultipleTouchEnabled = true
-        layer.addSublayer(glow)
         addSubview(pad)
-        watcher.cancelsTouchesInView = false
-        watcher.delaysTouchesBegan = false
-        watcher.delaysTouchesEnded = false
-        watcher.delegate = self
-        watcher.onTouch = { [weak self] touch, phase in self?.spark(touch, phase) }
-        // On this view, not the pad: it sees the pad's touches and, in Zoom, the dial's.
-        addGestureRecognizer(watcher)
         zoomPinch.delegate = self
         zoomPan.delegate = self
         zoomPan.maximumNumberOfTouches = 1
@@ -635,7 +584,6 @@ final class BackPadView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         pad.frame = bounds
-        glow.frame = bounds
         refreshAxis()
     }
 
@@ -655,121 +603,6 @@ final class BackPadView: UIView, UIGestureRecognizerDelegate {
         let along = min(bounds.width, bounds.height)
         pad.axisSpan = CGSize(width: along, height: along / 1.6)
     }
-
-    // MARK: Glow
-
-    private func spark(_ touch: UITouch, _ phase: UITouch.Phase) {
-        let id = ObjectIdentifier(touch)
-        let p = touch.location(in: self)
-        switch phase {
-        case .began:
-            #if DEBUG
-            strokeStart[id] = p
-            #endif
-            lastSpark[id] = p
-            ring(at: p)
-            dot(at: p, size: 46, life: 0.7)
-        case .moved:
-            let last = lastSpark[id] ?? p
-            let distance = hypot(p.x - last.x, p.y - last.y)
-            guard distance > 5 else { return }
-            let steps = min(6, Int(distance / 8) + 1)
-            for i in 1...steps {
-                let t = CGFloat(i) / CGFloat(steps)
-                dot(at: CGPoint(x: last.x + (p.x - last.x) * t, y: last.y + (p.y - last.y) * t), size: 30, life: 0.55)
-            }
-            lastSpark[id] = p
-        default:
-            #if DEBUG
-            if let start = strokeStart[id] {
-                print("backscreen: stroke on the back \(Int(p.x - start.x)),\(Int(p.y - start.y)) in \(Int(bounds.width))×\(Int(bounds.height)) → pointer \(Int(start.x - p.x)),\(Int(p.y - start.y))")
-            }
-            strokeStart[id] = nil
-            #endif
-            lastSpark[id] = nil
-            dot(at: p, size: 60, life: 0.5)
-        }
-    }
-
-    private static let tint = UIColor(red: 196 / 255, green: 181 / 255, blue: 253 / 255, alpha: 1)
-
-    private func dot(at p: CGPoint, size: CGFloat, life: CFTimeInterval) {
-        let d = CALayer()
-        d.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        d.position = p
-        d.cornerRadius = size / 2
-        d.backgroundColor = Self.tint.withAlphaComponent(0.85).cgColor
-        d.shadowColor = Self.tint.cgColor
-        d.shadowRadius = size * 0.6
-        d.shadowOpacity = 1
-        d.shadowOffset = .zero
-        glow.addSublayer(d)
-        animateOut(d, life: life, to: 0.15)
-    }
-
-    private func ring(at p: CGPoint) {
-        let r = CAShapeLayer()
-        r.path = UIBezierPath(ovalIn: CGRect(x: -40, y: -40, width: 80, height: 80)).cgPath
-        r.position = p
-        r.fillColor = UIColor.clear.cgColor
-        r.strokeColor = Self.tint.cgColor
-        r.lineWidth = 3
-        r.shadowColor = Self.tint.cgColor
-        r.shadowRadius = 12
-        r.shadowOpacity = 1
-        r.shadowOffset = .zero
-        glow.addSublayer(r)
-        let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.fromValue = 0.3
-        grow.toValue = 1.6
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = 0
-        let group = CAAnimationGroup()
-        group.animations = [grow, fade]
-        group.duration = 0.6
-        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        r.opacity = 0
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { r.removeFromSuperlayer() }
-        r.add(group, forKey: "ring")
-        CATransaction.commit()
-    }
-
-    private func animateOut(_ layer: CALayer, life: CFTimeInterval, to scale: CGFloat) {
-        let shrink = CABasicAnimation(keyPath: "transform.scale")
-        shrink.fromValue = 1
-        shrink.toValue = scale
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = 0
-        let group = CAAnimationGroup()
-        group.animations = [shrink, fade]
-        group.duration = life
-        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        layer.opacity = 0
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { layer.removeFromSuperlayer() }
-        layer.add(group, forKey: "fade")
-        CATransaction.commit()
-    }
-}
-
-/// Watches every touch on the pad and takes none.
-private final class BackTouchWatcher: UIGestureRecognizer {
-    var onTouch: (UITouch, UITouch.Phase) -> Void = { _, _ in }
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touches.forEach { onTouch($0, .began) } }
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { touches.forEach { onTouch($0, .moved) } }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        touches.forEach { onTouch($0, .ended) }
-        if event.allTouches?.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) ?? true { state = .failed }
-    }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        touches.forEach { onTouch($0, .cancelled) }
-        state = .failed
-    }
-    override func reset() {}
 }
 
 // MARK: - The session's View menu
@@ -1038,16 +871,16 @@ struct SessionViewBarLabel: View {
         VStack(spacing: spacing) {
             Image(systemName: "eye")
                 .font(.system(size: iconSize))
-                .foregroundStyle(Palette.text)
+                .foregroundStyle(.primary)
                 .frame(height: iconBox)
             Text("View")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.barLabel)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         }
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.control))
+        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
         .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }

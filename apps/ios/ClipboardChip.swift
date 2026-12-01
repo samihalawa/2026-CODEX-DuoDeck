@@ -32,17 +32,17 @@ struct ClipboardChip: View {
         HStack(spacing: 12) {
             Image(systemName: "doc.on.clipboard")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.onDeckMuted)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ClipboardPolicy.Copy.chipTitle(mac: mac))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.onDeck)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(ClipboardPolicy.Copy.chipSubtitle(rightAway: pasteRightAway))
                     .font(.caption)
-                    .foregroundStyle(Palette.onDeckMuted)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .layoutPriority(-1)
@@ -54,7 +54,7 @@ struct ClipboardChip: View {
             Button(action: { client.dismissClipboardChip() }) {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.onDeckMuted)
+                    .foregroundStyle(.secondary)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
@@ -71,10 +71,10 @@ struct ClipboardChip: View {
     private func noteView(_ note: ClipboardNote) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: note.warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(note.warning ? Palette.armed : Palette.deckAccent)
+                .foregroundStyle(note.warning ? Color.orange : Color.accentColor)
                 .accessibilityHidden(true)
             Text(note.text)
-                .foregroundStyle(Palette.onDeck)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.footnote)
@@ -103,7 +103,7 @@ struct ClipboardPasteButton: View {
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleAndIcon)
-        .tint(Palette.deckAccent)
+        .tint(Color.accentColor)
         .accessibilityHint(ClipboardPolicy.Copy.pasteHint(mac: client.macName.isEmpty ? "the Mac" : client.macName,
                                                           device: StreamClient.deviceWord, rightAway: pasteRightAway))
     }

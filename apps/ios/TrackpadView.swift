@@ -35,15 +35,15 @@ struct Trackpad: View {
     var animateZoom: ((StreamZoom, CFTimeInterval) -> Void)? = nil
     var onPrecisionZoomChange: ((Bool) -> Void)? = nil
     var onFocusPoint: ((CGPoint) -> Void)? = nil
-    /// A drag is held on the Mac (touch and hold, then move): the pad shows it in amber.
+    /// A drag is held on the Mac (touch and hold, then move): the hint changes (`R4`).
     @State private var armed = false
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 26, style: .continuous) }
 
     var body: some View {
         ZStack {
-            Palette.trackpad
-            if armed { Palette.armedSoft }
+            Color(.secondarySystemGroupedBackground)
+            if armed { Color.accentColor.opacity(0.12) }
             TrackpadView(send: send, setPointer: setPointer, feed: feed, onFingers: onFingers,
                          latched: latched, onModifiersConsumed: onModifiersConsumed,
                          verticalSpan: verticalSpan, pointerSensitivity: pointerSensitivity, sendGesture: sendGesture,
@@ -55,7 +55,7 @@ struct Trackpad: View {
                 Spacer(minLength: 0)
                 Text(armed ? "Dragging · lift to drop" : "Move with one finger · Scroll with two")
                     .font(.caption)
-                    .foregroundStyle(armed ? Palette.armed : Palette.onDeckMuted)
+                    .foregroundStyle(armed ? Color.accentColor : .secondary)
                     .multilineTextAlignment(.center)
             }
             .padding(16)
@@ -63,7 +63,6 @@ struct Trackpad: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(armed ? Palette.armed : Palette.keyEdge, lineWidth: armed ? 2 : 1))
         .animation(.easeOut(duration: 0.2), value: armed)
     }
 }

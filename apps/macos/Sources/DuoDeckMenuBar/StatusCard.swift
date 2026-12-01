@@ -10,21 +10,11 @@ enum DuoDeckHostStyle {
         return NSColor(srgbRed: 109.0 / 255, green: 40.0 / 255, blue: 217.0 / 255, alpha: 1)   // #6D28D9, the mark's violet
     })
 
-    private static func token(_ name: String, light: UInt32, dark: UInt32) -> Color {
-        func ns(_ hex: UInt32) -> NSColor {
-            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        }
-        return Color(nsColor: NSColor(name: NSColor.Name(name)) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? ns(dark) : ns(light)
-        })
-    }
-
-    /// The design system's status and text tokens (tokens.json): each holds 4.5:1 on a window.
-    static let ok = token("DuoDeckOk", light: 0x047857, dark: 0x34d399)
-    static let warn = token("DuoDeckWarn", light: 0x9a4b00, dark: 0xffb020)
-    static let danger = token("DuoDeckDanger", light: 0xc0271d, dark: 0xff7a70)
-    static let muted = token("DuoDeckMuted", light: 0x565e70, dark: 0x98a2b3)
+    /// Semantic status and muted colours (`M1`).
+    static let ok: Color = .green
+    static let warn: Color = .orange
+    static let danger: Color = .red
+    static let muted: Color = .secondary
     /// dd-accent-soft: the plan badge's fill.
     static let accentSoft = accent.opacity(0.14)
 

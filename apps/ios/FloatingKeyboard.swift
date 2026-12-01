@@ -164,11 +164,17 @@ struct FloatingKeyboardPanel: View {
     /// Never moved by the person: it opens where the pose says.
     private var untouched: Bool { storedX == 0.5 && (storedY == 0.62 || storedY == 0.68) }
 
-    /// Where the stored position puts the panel, and on the Duo the page that holds it.
+    /// Where the stored position puts the panel, and on the Duo the page that holds it (`D6`).
     private func resting(_ offset: CGSize = .zero) -> CGPoint {
         let stored = CGPoint(x: safeStoredX * container.width, y: safeStoredY * container.height)
         guard let pages else {
-            return FloatingKeyboard.clamp(CGPoint(x: stored.x + offset.width, y: stored.y + offset.height),
+            let start: CGPoint
+            if untouched, let band = duoFold.horizontalBand {
+                start = CGPoint(x: container.width / 2, y: (band.maxY + max(band.maxY, container.height - bottomInset)) / 2)
+            } else {
+                start = stored
+            }
+            return FloatingKeyboard.clamp(CGPoint(x: start.x + offset.width, y: start.y + offset.height),
                                           panel: panelSize, in: container,
                                           topInset: topInset, bottomInset: bottomInset, fold: duoFold)
         }
@@ -221,6 +227,7 @@ struct FloatingKeyboardPanel: View {
         .transition(.scale(scale: 0.86).combined(with: .opacity))
         .onAppear { sanitizeStoredState() }
         .onChange(of: container) { _, _ in clampStoredToContainer() }
+        .onChange(of: duoFold) { _, _ in clampStoredToContainer() }
         .onChange(of: activeHoldUsage) { oldUsage, newUsage in
             // SwiftUI always resets @GestureState when a gesture ends OR is cancelled by a system
             // gesture, second touch, or layout change — guaranteeing held keys never stick down.
@@ -280,7 +287,7 @@ struct FloatingKeyboardPanel: View {
             }
             ZStack {
                 Color.clear
-                Capsule().fill(Palette.onDeckMuted.opacity(0.65)).frame(width: 48, height: 4)
+                Capsule().fill(Color.secondary.opacity(0.55)).frame(width: 48, height: 4)
             }
             .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
             .contentShape(Rectangle())
@@ -313,7 +320,7 @@ struct FloatingKeyboardPanel: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.onDeckMuted)
+                .foregroundStyle(.secondary)
                 .frame(width: 34, height: 28)
                 .contentShape(Rectangle())
         }
@@ -356,11 +363,11 @@ struct FloatingKeyboardPanel: View {
                 Button { type(shown) } label: {
                     Text(String(shown))
                         .font(.system(size: min(20, keyHeight * 0.48), weight: .regular))
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: index == 2 ? keyWidth * 1.08 : .infinity, maxHeight: .infinity)
-                        .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(FloatingKeyStyle())
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: Radius.xs))
             }
             if index == 2 {
                 holdKey(symbol: "delete.left", usage: HIDKey.deleteBackward, label: "Delete", wide: true)
@@ -378,12 +385,11 @@ struct FloatingKeyboardPanel: View {
             Button { type(" ") } label: {
                 Text("space")
                     .font(.system(size: 14))
-                    .foregroundStyle(Palette.onDeckMuted)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(FloatingKeyStyle())
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: Radius.xs))
             .accessibilityLabel("Space")
             holdKey(symbol: "return", usage: 0x28, label: "Return", wide: true, accent: true)
         }
@@ -396,29 +402,35 @@ struct FloatingKeyboardPanel: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-                .contentShape(Rectangle())
         }
-        .buttonStyle(FloatingKeyStyle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.xs))
     }
 
     private func latch(_ title: String, _ modifier: KeyModifiers, _ name: String) -> some View {
-        let on = latched.contains(modifier)
-        return Button {
-            tick()
-            if on { latched.remove(modifier) } else { latched.insert(modifier) }
-        } label: {
+        let isOn = Binding(
+            get: { latched.contains(modifier) },
+            set: { enabled in
+                tick()
+                if enabled { latched.insert(modifier) } else { latched.remove(modifier) }
+            }
+        )
+        return Toggle(isOn: isOn) {
             Text(title)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
+                .foregroundStyle(latched.contains(modifier) ? .white : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(on ? Palette.armed : Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-                .contentShape(Rectangle())
         }
-        .buttonStyle(FloatingKeyStyle())
-        .accessibilityLabel(on ? "\(name), held. Tap to release." : "\(name), hold for the next key")
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .toggleStyle(.button)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.xs))
+        .background(latched.contains(modifier) ? Color.clear : Color(.tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
+        .tint(Color.accentColor)
+        .accessibilityLabel(isOn.wrappedValue ? "\(name), held. Tap to release." : "\(name), hold for the next key")
     }
 
     private func wideKey(symbol: String? = nil, text: String? = nil, on: Bool, label: String,
@@ -428,14 +440,14 @@ struct FloatingKeyboardPanel: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: 16, weight: .medium)) }
                 if let text { Text(text).font(.system(size: 13, weight: .medium)) }
             }
-            .foregroundStyle(on ? Palette.onArmed : Palette.onDeck)
             .frame(width: keyWidth * 1.45)
             .frame(maxHeight: .infinity)
-            .background(on ? Palette.armed : Palette.keyPressed, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(FloatingKeyStyle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: Radius.xs))
+        .tint(on ? Color.accentColor : nil)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// A key that is down while the finger is: the Mac repeats it. VoiceOver's activation presses it once.
@@ -445,11 +457,13 @@ struct FloatingKeyboardPanel: View {
         let down = held.contains(usage) || activeHoldUsage == usage
         return Image(systemName: symbol)
             .font(.system(size: wide ? 16 : 13, weight: .medium))
-            .foregroundStyle(accent ? Palette.onDeckAccent : Palette.onDeck)
+            .foregroundStyle(accent ? .white : .primary)
             .frame(width: wide ? keyWidth * 1.45 : nil)
             .frame(maxWidth: wide ? nil : .infinity, maxHeight: .infinity)
-            .background(accent ? Palette.deckAccent : Palette.key, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
-            .opacity(down ? Opacity.pressed : 1)
+            .background(
+                accent ? Color.accentColor : Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous)
+            )
             .scaleEffect(down ? 0.94 : 1)
             .contentShape(Rectangle())
             .gesture(
@@ -494,15 +508,5 @@ struct FloatingKeyboardPanel: View {
     private func releaseAll() {
         for usage in held { KeyChord.up(usage, with: latched).forEach { client.sendFromKeyRow($0) } }
         held = []
-    }
-}
-
-private struct FloatingKeyStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(Palette.onDeck)
-            .opacity(configuration.isPressed ? Opacity.pressed : 1)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

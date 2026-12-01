@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-// The DuoDeck design system's scales (tokens.json) and the modifiers every screen shares. Colours
-// are `Palette` (StreamScreen.swift).
+// DuoDeck Native Glass design scales and shared native-control wrappers (tokens.json, FAMILY_RULES.md).
 
 /// The 4 pt rhythm: no other gap or padding.
 enum Space {
@@ -17,24 +16,19 @@ enum Space {
     static let s12: CGFloat = 48
 }
 
-/// Corner radii. Corners are continuous.
+/// System corner radii (tokens.json radius scale). Corners are continuous.
 enum Radius {
-    /// Floating-keyboard keys, glyph tiles, thumbnails.
-    static let xs: CGFloat = 8
-    /// Key caps, chips, fields, the picture.
-    static let sm: CGFloat = 12
-    /// Bar buttons, callouts, the recovery card, deck tiles.
+    /// Floating-keyboard keys, glyph tiles (29 pt), app icon badges.
+    static let xs: CGFloat = 7
+    /// Key caps, the picture's corners, window thumbnails.
+    static let sm: CGFloat = 10
+    /// Wells and media inside a container, callouts, bar buttons.
     static let md: CGFloat = 16
-    /// The tour card, the floating keyboard, menus.
-    static let lg: CGFloat = 20
-    /// Sections, cards, the trackpad.
-    static let xl: CGFloat = 24
+    /// Content containers, cards, the trackpad, floating panels.
+    static let lg: CGFloat = 26
 }
 
 enum Opacity {
-    static let pressed: Double = 0.55
-    /// Every disabled control.
-    static let disabled: Double = 0.4
     static let clear: Double = 0.58
 }
 
@@ -46,69 +40,83 @@ enum ControlSize {
     /// Bar button height and least width on the deck.
     static let barButton: CGFloat = 56
     static let barButtonMinWidth: CGFloat = 52
-    static let iconTile: CGFloat = 32
-}
-
-/// The scheme the system asked for, kept for lists and forms presented from a session, which is
-/// itself always dark.
-private struct AppColorSchemeKey: EnvironmentKey { static let defaultValue: ColorScheme? = nil }
-extension EnvironmentValues {
-    var appColorScheme: ColorScheme? {
-        get { self[AppColorSchemeKey.self] }
-        set { self[AppColorSchemeKey.self] = newValue }
-    }
-}
-
-private struct AppSchemeRestorer: ViewModifier {
-    @Environment(\.appColorScheme) private var appScheme
-    @Environment(\.colorScheme) private var scheme
-    func body(content: Content) -> some View {
-        content.environment(\.colorScheme, appScheme ?? scheme)
-    }
+    /// System list glyph tile size.
+    static let iconTile: CGFloat = 29
+    /// Fold hinge clearance applied per half toward the band.
+    static let foldClearance: CGFloat = 20
 }
 
 extension View {
     /// Liquid Glass on a control that floats over the picture or over content; the material before
-    /// iOS 26. Never on rows, keys or the trackpad.
+    /// iOS 26. Never paint an extra stroke, fill, or shadow on top.
     @ViewBuilder
     func floatingGlass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) {
             self.glassEffect(.regular, in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Palette.glassEdge, lineWidth: 0.75))
         }
     }
 
-    /// The 1 pt outline that makes a key, a bar button, a chip or the trackpad (3:1 on the deck).
-    func keyOutline(radius: CGFloat, color: Color = Palette.keyEdge) -> some View {
-        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(color, lineWidth: 1))
-    }
-
-    /// A session surface: dark in both appearances.
-    func sessionDark() -> some View { modifier(SessionDark()) }
-
-    /// A list or form presented from a session follows the system's appearance again.
-    func appAppearance() -> some View { modifier(AppSchemeRestorer()) }
-
-    /// The one prominent action of a region: glass on iOS 26, bordered prominent before.
+    /// Applies the system glass button style (`.glassProminent` / `.glass` on iOS 26+, bordered before).
+    /// Tints only the button itself so outer containers keep `Toggle` switches system green.
     @ViewBuilder
-    func prominentAction() -> some View {
+    func glassButton(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent)
+            if prominent {
+                self.buttonStyle(.glassProminent).tint(Color.accentColor)
+            } else {
+                self.buttonStyle(.glass).tint(Color.accentColor)
+            }
         } else {
-            self.buttonStyle(.borderedProminent)
+            if prominent {
+                self.buttonStyle(.borderedProminent).tint(Color.accentColor)
+            } else {
+                self.buttonStyle(.bordered).tint(Color.accentColor)
+            }
         }
     }
 }
 
-private struct SessionDark: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.appColorScheme) private var appScheme
-    func body(content: Content) -> some View {
-        content
-            .environment(\.appColorScheme, appScheme ?? scheme)
-            .environment(\.colorScheme, .dark)
+/// Primary or secondary system glass action button (`GlassButton`).
+struct GlassButton: View {
+    let title: String
+    var systemImage: String? = nil
+    var prominent: Bool = false
+    var fullWidth: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
+            }
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(minHeight: ControlSize.hit)
+        }
+        .glassButton(prominent: prominent)
+    }
+}
+
+/// Circular 44x44 system glass icon button (`GlassIconButton`).
+struct GlassIconButton: View {
+    let systemImage: String
+    let label: String
+    var prominent: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 28, height: 28)
+        }
+        .accessibilityLabel(label)
+        .buttonBorderShape(.circle)
+        .glassButton(prominent: prominent)
     }
 }
 

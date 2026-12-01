@@ -94,8 +94,7 @@ struct PairingOverlay: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: layout.leadingPage == nil ? .top : .topLeading)
         }
-        .background(Palette.canvas)
-        .tint(Palette.accent)
+        .background(Color(.systemGroupedBackground))
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -134,25 +133,31 @@ struct PairingOverlay: View {
         close()
     }
 
-    private var codeStatus: CodeField.Status {
-        switch client.pairing {
-        case .paired: return .done
-        case .failed(let p): return p.field == .code ? .error : .normal
-        default: return .normal
-        }
-    }
-
     private var codeField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CodeField(text: $code, status: codeStatus, disabled: working, complete: pairTyped)
+        VStack(alignment: .leading, spacing: 12) {
+            TextField(PairingCodeInput.placeholder, text: $code)
+                .font(.title3.monospacedDigit())
+                .keyboardType(PairingField.codeKeyboard)
+                .textContentType(.oneTimeCode)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
                 .focused($codeFocused)
+                .onChange(of: code) { _, next in
+                    let formatted = PairingCodeInput.grouped(next)
+                    if formatted != code { code = formatted }
+                    if PairingCodeInput.isComplete(formatted), !working {
+                        pairTyped()
+                    }
+                }
+                .onSubmit(pairTyped)
             Button(action: pairTyped) {
                 Text("Pair Mac").font(.headline).frame(maxWidth: .infinity)
             }
-            .prominentAction()
+            .glassButton(prominent: true)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
-            .disabled(working || !CodeField.isComplete(code))
+            .disabled(working || !PairingCodeInput.isComplete(code))
         }
         .disabled(working)
     }
@@ -170,16 +175,16 @@ struct PairingOverlay: View {
         switch client.pairing {
         case .working(let text):
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(Palette.muted)
+                ProgressView().controlSize(.small)
                 Text(text)
             }
             .font(.footnote)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
         case .paired(let name):
             Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.ok)
+                .foregroundStyle(.green)
                 .onAppear { AccessibilityNotification.Announcement("Paired with \(name).").post() }
         case .failed(let p):
             ProblemLine(text: p.text)
