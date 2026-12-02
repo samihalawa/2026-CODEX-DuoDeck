@@ -1918,10 +1918,7 @@ struct DuoDeckControlDecksView: View {
                     }
                     .disabled(decks.count >= 8)
                     if decks.count > 1 {
-                        Button("Delete this deck", systemImage: "trash", role: .destructive) {
-                            save(decks.filter { $0.id != selected.id })
-                            selectedID = ""
-                        }
+                        Button("Delete this deck", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     }
                 } label: { Label("Edit", systemImage: "pencil") }
             }
@@ -1929,9 +1926,20 @@ struct DuoDeckControlDecksView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .confirmationDialog("Delete \(selected.displayName)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Deck", role: .destructive) {
+                save(decks.filter { $0.id != selected.id })
+                selectedID = ""
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its commands are removed from this \(StreamClient.deviceWord).")
+        }
     }
 
     private var canSend: Bool { client.lockWhy == nil && client.connected }
+
+    @State private var confirmingDelete = false
 
     private func save(_ decks: [DuoDeckPersonalDeck]) {
         guard let data = try? JSONEncoder().encode(decks), let value = String(data: data, encoding: .utf8) else { return }
@@ -1942,6 +1950,7 @@ struct DuoDeckControlDecksView: View {
 private struct DuoDeckControlDeckEditor: View {
     @Binding var deck: DuoDeckPersonalDeck
     @Environment(\.dismiss) private var dismiss
+    @State private var openNewCommand = false
 
     var body: some View {
         NavigationStack {
@@ -1962,13 +1971,20 @@ private struct DuoDeckControlDeckEditor: View {
                     }
                     .onDelete { deck.controls.remove(atOffsets: $0) }
                     .onMove { deck.controls.move(fromOffsets: $0, toOffset: $1) }
-                    Button("Add command", systemImage: "plus") { deck.controls.append(DuoDeckPersonalControl()) }
+                    // A new command opens at once, to be named and given its key.
+                    Button("Add command", systemImage: "plus") {
+                        deck.controls.append(DuoDeckPersonalControl())
+                        openNewCommand = true
+                    }
                         .disabled(deck.controls.count >= 24)
                 } header: {
                     Text("Commands")
                 } footer: {
                     Text("Add up to 24 commands. Use Edit to move or remove them. Changes save immediately.")
                 }
+            }
+            .navigationDestination(isPresented: $openNewCommand) {
+                if let newest = $deck.controls.last { controlEditor(newest) }
             }
             .navigationTitle("Edit control deck")
             .navigationBarTitleDisplayMode(.inline)
