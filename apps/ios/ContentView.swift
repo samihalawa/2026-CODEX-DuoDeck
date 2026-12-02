@@ -1273,7 +1273,8 @@ struct ConnectScreen: View {
                 .listRowInsets(EdgeInsets())
                 .accessibilityHint("Scan or enter a pairing code from your Mac.")
             }
-            if client.showsNearbyHint || client.macs.isEmpty {
+            // Said once: an empty list above already says "Searching nearby…" while it searches.
+            if client.showsNearbyHint || client.macs.isEmpty, !(client.searchingNearby && client.macs.isEmpty) {
                 Section {
                     if client.searchingNearby {
                         HStack(spacing: Space.s2) {
@@ -1394,8 +1395,12 @@ struct ConnectScreen: View {
                             .foregroundStyle(.secondary)
                     } actions: {
                         if actions, !client.searchingNearby {
+                            // Title and icon said outright: an unavailable view gives a Label in its
+                            // actions its own style, which left a tall pill with the icon alone.
                             Button { client.searchNearby() } label: {
                                 Label("Search nearby", systemImage: "dot.radiowaves.left.and.right")
+                                    .labelStyle(.titleAndIcon)
+                                    .fixedSize()
                             }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
