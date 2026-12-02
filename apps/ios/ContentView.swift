@@ -1112,10 +1112,11 @@ struct ConnectScreen: View {
             let pose = posture.pose(geo.size)
             // Open sideways: two pages around the fold; flat, iOS reports none, so around the crease.
             let pageBand = fold.verticalBand ?? (pose == .flatLandscape ? DuoPosture.standInFold(geo.size) : nil)
-            let halfBand = pageBand == nil ? fold.horizontalBand : nil
+            // Upright the open Duo is 669 pt wide, phone width: one column at full height, never two
+            // stacked halves (FAMILY_RULES §3, 2 Dec 2026). Two pages exist only side by side.
             // No hinge, but as roomy as the inner display (an iPad, a wide window): the same two pages,
             // the list beside what was opened, never one phone column (layouts.md, "Two halves").
-            let wide = pageBand == nil && halfBand == nil && geo.size.width >= Self.widePagesMinWidth
+            let wide = pageBand == nil && geo.size.width >= Self.widePagesMinWidth
                 && geo.size.height >= DuoLayout.outerMaxHeight
             Group {
                 if let band = pageBand {
@@ -1136,19 +1137,6 @@ struct ConnectScreen: View {
                         trailingPage
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                } else if let band = halfBand {
-                    if pairingShown.wrappedValue {
-                        pairingPane
-                    } else {
-                        VStack(spacing: 0) {
-                            NavigationStack { macList(actions: false, rotated: false).modifier(MacsBar(title: "Macs", large: false, add: nil)) }
-                                .padding(.bottom, ControlSize.foldClearance)
-                                .frame(height: max(0, band.minY))
-                            Color.clear.frame(height: band.height)
-                            NavigationStack { lowerActions }
-                                .padding(.top, ControlSize.foldClearance)
-                        }
-                    }
                 } else {
                     let rotated = geo.size.width > geo.size.height && geo.size.height < DuoLayout.outerMaxHeight
                     NavigationStack {
@@ -1159,7 +1147,7 @@ struct ConnectScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .onChange(of: pageBand != nil || halfBand != nil || wide, initial: true) { _, now in panes = now }
+            .onChange(of: pageBand != nil || wide, initial: true) { _, now in panes = now }
             .onChange(of: pose == .laptop, initial: true) { _, now in laptop = now }
             .duoLog(posture, size: geo.size, screen: "connect screen")
         }
@@ -1260,38 +1248,6 @@ struct ConnectScreen: View {
         } else {
             IdlePane(client: client, onAddMac: unfold)
         }
-    }
-
-    /// The laptop pose's lower half: what the list above is acted on with, the prominent one first.
-    private var lowerActions: some View {
-        List {
-            Section {
-                GlassButton(title: "Add Mac", systemImage: "qrcode.viewfinder", prominent: true, fullWidth: true) {
-                    unfold()
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .accessibilityHint("Scan or enter a pairing code from your Mac.")
-            }
-            // Said once: an empty list above already says "Searching nearby…" while it searches.
-            if client.showsNearbyHint || client.macs.isEmpty, !(client.searchingNearby && client.macs.isEmpty) {
-                Section {
-                    if client.searchingNearby {
-                        HStack(spacing: Space.s2) {
-                            ProgressView()
-                            Text("Searching nearby…").foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Button { client.searchNearby() } label: {
-                            Label("Search nearby", systemImage: "dot.radiowaves.left.and.right")
-                        }
-                    }
-                }
-            }
-            helpSection
-        }
-        .listStyle(.insetGrouped)
-        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// The Macs list shows the set-up steps inline (empty, past the first seconds, one upright page).

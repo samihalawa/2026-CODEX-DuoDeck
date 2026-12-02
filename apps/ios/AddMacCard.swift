@@ -72,28 +72,12 @@ struct AddMacCard: View {
 
     var body: some View {
         GeometryReader { geo in
-            // The fold in this card's own space: the laptop pose's band, if it crosses the card (`D2`, `D5`).
-            if let band = DuoPosture.read(geo, duoEnvironment).info(in: geo.size).horizontalBand,
-               band.minY > 120 + ControlSize.foldClearance, geo.size.height - band.maxY > 120 + ControlSize.foldClearance {
-                // Above the fold what is read (the instruction, the code or the camera, whole: never
-                // cut by the fold); below it what is touched, the method first. One surface behind
-                // both, so the fold is not a band of another colour.
-                VStack(spacing: 0) {
-                    Form { reading(split: true) }
-                        .frame(height: band.minY - ControlSize.foldClearance)
-                    Color.clear.frame(height: band.height + ControlSize.foldClearance * 2)
-                    Form {
-                        Section { methodPicker }
-                        controls
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            } else {
-                Form {
-                    reading(split: false)
-                    controls
-                }
+            // One form in every posture: upright, the open Duo is phone width and one column
+            // (FAMILY_RULES §3, 2 Dec 2026); the form scrolls, so nothing is cut at the fold.
+            let _ = geo.size
+            Form {
+                reading
+                controls
             }
         }
         .onChange(of: focus) { _, f in editing = f != nil }
@@ -102,32 +86,25 @@ struct AddMacCard: View {
     }
 
     /// What is read: the instruction, the method, the code or the camera, and the problem.
-    /// Scan code or Enter code: with the reading on one page, under the fold in the laptop pose.
-    @ViewBuilder private var methodPicker: some View {
-        if CodeScanner.isSupported || scannerMode != .live {
-            Picker("Pairing method", selection: Binding(get: { typed }, set: { value in
-                client.pairing = .idle
-                focus = nil
-                typed = value
-            })) {
-                Text("Scan code").tag(false)
-                Text("Enter code").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .disabled(working)
-        }
-    }
-
-    /// `split`: the laptop pose, where the method is the first control under the fold and the
-    /// camera keeps to the room above it.
-    @ViewBuilder private func reading(split: Bool) -> some View {
+    @ViewBuilder private var reading: some View {
         Section {
             Text(home.map { "Enter or scan the code shown on \($0)." }
                  ?? "On your Mac, open DuoDeck Host and choose Pair iPhone or iPad…")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if !split { methodPicker }
+            if CodeScanner.isSupported || scannerMode != .live {
+                Picker("Pairing method", selection: Binding(get: { typed }, set: { value in
+                    client.pairing = .idle
+                    focus = nil
+                    typed = value
+                })) {
+                    Text("Scan code").tag(false)
+                    Text("Enter code").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(working)
+            }
         }
         if typed {
             Section {
@@ -173,7 +150,7 @@ struct AddMacCard: View {
                 CodeScanner(mode: scannerMode,
                             onLink: { client.scanned($0, tapped: $1, overlay: false) },
                             retryNeedsTap: client.scanRetryNeedsTap, mac: home)
-                    .frame(height: layout.short || split ? 210 : 280)
+                    .frame(height: layout.short ? 210 : 280)
                     .listRowInsets(EdgeInsets())
             } footer: {
                 Text("Point the camera at the pairing code on your Mac.").foregroundStyle(.secondary)
