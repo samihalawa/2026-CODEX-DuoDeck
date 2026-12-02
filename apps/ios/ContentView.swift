@@ -1524,6 +1524,14 @@ struct ConnectScreen: View {
         .accessibilityHint(rowHint(mac))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu { menu(for: mac) }
+        // Forget where the Mac is listed, the system way; the dialog below still asks.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let id = mac.macID {
+                Button("Forget", systemImage: "trash", role: .destructive) {
+                    forgetTarget = (id, client.savedMac(id) != nil ? client.displayName(id) : mac.name)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func menu(for mac: FoundMac) -> some View {

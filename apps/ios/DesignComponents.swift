@@ -403,6 +403,8 @@ struct AccountSection: View {
 /// Registered Megawebs devices & per-account Saved Macs summary (`A2`, `A4`).
 struct AccountDevicesScreen: View {
     @ObservedObject var client: StreamClient
+    /// The device a swipe asked to sign out; the dialog confirms it.
+    @State private var removing: (id: String, name: String)?
 
     var body: some View {
         List {
@@ -424,9 +426,7 @@ struct AccountDevicesScreen: View {
                             Spacer()
                         }
                         .swipeActions(edge: .trailing) {
-                            Button("Remove", role: .destructive) {
-                                Task { await client.revokeAccountDevice(device.deviceId) }
-                            }
+                            Button("Remove", role: .destructive) { removing = (device.deviceId, device.deviceName) }
                         }
                     }
                 }
@@ -452,6 +452,18 @@ struct AccountDevicesScreen: View {
         .navigationTitle("Macs and devices")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { client.refreshMegawebsAccount() }
+        .confirmationDialog("Remove \(removing?.name ?? "this device")?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            if let target = removing {
+                Button("Remove Device", role: .destructive) {
+                    Task { await client.revokeAccountDevice(target.id) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It is signed out of your account and has to sign in again.")
+        }
     }
 }
 
