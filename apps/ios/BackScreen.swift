@@ -16,7 +16,7 @@ import StreamProtocol
 
 /// What the back screen does during a session.
 enum BackScreenMode: String, CaseIterable, Identifiable {
-    case off, mirror, mirrorFill, trackpad, zoom
+    case off, mirror, trackpad, zoom
 
     static let key = "DuoDeck.backScreen"
 
@@ -25,8 +25,7 @@ enum BackScreenMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .off: return "Off"
-        case .mirror: return "Mirror Mac"
-        case .mirrorFill: return "Mirror · Fill Screen"
+        case .mirror: return "Mirror"
         case .trackpad: return "Trackpad"
         case .zoom: return "Zoom"
         }
@@ -36,15 +35,18 @@ enum BackScreenMode: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "rectangle.slash"
         case .mirror: return "rectangle.on.rectangle"
-        case .mirrorFill: return "rectangle.inset.filled"
         case .trackpad: return "rectangle.and.hand.point.up.left"
         case .zoom: return "plus.magnifyingglass"
         }
     }
 
-    static var current: BackScreenMode {
-        BackScreenMode(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .off
+    /// The stored mode; the retired "Mirror · Fill Screen" reads as Mirror (it fits).
+    static func stored(_ raw: String?) -> BackScreenMode {
+        if raw == "mirrorFill" { return .mirror }
+        return BackScreenMode(rawValue: raw ?? "") ?? .off
     }
+
+    static var current: BackScreenMode { stored(UserDefaults.standard.string(forKey: key)) }
 }
 
 // MARK: - Camera
@@ -138,7 +140,7 @@ struct BackScreenHost: ViewModifier {
     @Environment(\.scenePhase) private var phase
     @AppStorage(BackScreenMode.key) private var raw = BackScreenMode.off.rawValue
 
-    private var mode: BackScreenMode { BackScreenMode(rawValue: raw) ?? .off }
+    private var mode: BackScreenMode { BackScreenMode.stored(raw) }
     /// Open on the inner screen with a Mac connected and a mode chosen. Folded shut, DuoDeck itself is
     /// on the outer screen, so nothing is presented there.
     private var wanted: Bool {
@@ -180,125 +182,70 @@ struct BackScreenHost: ViewModifier {
 struct BackScreenSurface: View {
     @ObservedObject var client: StreamClient
     @AppStorage(BackScreenMode.key) private var raw = BackScreenMode.off.rawValue
-    @AppStorage("DuoDeck.pointerSensitivity") private var speed = 1.25
-    @AppStorage("DuoDeck.haptics") private var haptics = true
+    @AppStorage(SessionPreferences.pointerSpeed) private var speed = 1.25
+    @AppStorage(SessionPreferences.haptics) private var haptics = true
+    /// The trackpad's hint shows until the first touch on it.
+    @State private var padUsed = false
 
-    private var mode: BackScreenMode { BackScreenMode(rawValue: raw) ?? .off }
+    private var mode: BackScreenMode { BackScreenMode.stored(raw) }
 
+    /// Content drawn flat (BackScreen page): black ground, system type in white, nothing else.
     var body: some View {
         ZStack {
+            Color.black
             switch client.connected ? mode : .off {
             case .off:
-                if mode != .off { idle }
-            case .mirror, .mirrorFill:
-                let fill = (mode == .mirrorFill)
-                if !fill {
-                    VStack(spacing: 8) {
-                        Spacer()
-                        HStack(spacing: 8) {
-                            DuoDeckMark(size: 22)
-                            Text(client.macName.isEmpty ? "Your Mac" : client.macName)
-                                .font(.footnote.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                        .padding(.bottom, 28)
-                    }
-                }
-                // One shared BackMirror across Mirror Mac & Mirror · Fill Screen so switching between
-                // them never tears down and re-creates the AVSampleBufferDisplayLayer.
-                BackMirror(client: client, fill: fill)
+                EmptyView()
+            case .mirror:
+                BackMirror(client: client, fill: false)
                     .id("back-mirror-layer")
-                    .ignoresSafeArea(edges: fill ? .all : [])
             case .trackpad:
-                padBackdrop
+                if !padUsed {
+                    VStack {
+                        Spacer()
+                        Text("Move with one finger · Scroll with two")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+                            .padding(24)
+                    }
+                    .allowsHitTesting(false)
+                }
                 BackPad(client: client, speed: CGFloat(speed), zoom: false)
+                    .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in padUsed = true })
             case .zoom:
-                zoomBackdrop
+                zoomFactor
                 BackPad(client: client, speed: CGFloat(speed), zoom: true)
             }
         }
-        // The Mac's picture, the pad and the words lay out in what the case leaves.
-        .modifier(ShiftLeftEdgeInset())
-        .background(Color.black)
         .ignoresSafeArea()
-        .preferredColorScheme(.dark)
         .onChange(of: mode == .trackpad && client.connected, initial: true) { _, on in
             client.setBackPad(on)
         }
         .onDisappear { client.setBackPad(false) }
     }
 
-    /// Before a Mac is connected: the mark, so the screen is plainly DuoDeck's.
-    private var idle: some View {
-        VStack(spacing: 14) {
-            DuoDeckMark(size: 72)
-            Text("DuoDeck").font(.title2.weight(.bold)).foregroundStyle(.white)
-            Text("Connect to your Mac to use this screen").font(.footnote).foregroundStyle(.white.opacity(0.6))
-        }
-        // Never cut: a long word or name shrinks to fit what shows.
-        .minimumScaleFactor(0.6)
-        .multilineTextAlignment(.center)
-        .padding(24)
-    }
-
-    /// The zoom dial: how far in the front picture is, live, and how to drive it.
-    private var zoomBackdrop: some View {
+    /// Zoom: the factor in large system type; the whole screen slides it.
+    private var zoomFactor: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
             let scale = client.pictureZoom?.zoom.scale ?? 1
-            let level = (scale - 1) / (StreamZoom.maxScale - 1)
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .stroke(.white.opacity(0.12), lineWidth: 10)
-                    Circle()
-                        .trim(from: 0, to: max(0.02, level))
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text(String(format: "%.1f×", scale))
-                        .font(.largeTitle.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                .frame(width: 132, height: 132)
-                Text("Slide up to zoom in · down to zoom out")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("Pinch works too · Double-tap for the whole screen\nThe zoom follows the pointer you move on the front")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.35))
-                    .multilineTextAlignment(.center)
+            VStack(spacing: 12) {
+                Text(String(format: "%.1f×", scale))
+                    .font(.largeTitle.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                Text("Slide up to zoom in, down to zoom out")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.6))
             }
-            // Never cut: a long word or name shrinks to fit what shows.
-            .minimumScaleFactor(0.6)
             .multilineTextAlignment(.center)
             .padding(24)
         }
         .allowsHitTesting(false)
     }
-
-    /// Plain black trackpad surface on the back screen (`R12`).
-    private var padBackdrop: some View {
-        VStack(spacing: 14) {
-            DuoDeckMark(size: 64).opacity(0.55)
-            Text("Trackpad")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.55))
-            Text("One finger moves · Two fingers scroll · Tap to click")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.35))
-                .multilineTextAlignment(.center)
-        }
-        // Never cut: a long word or name shrinks to fit what shows.
-        .minimumScaleFactor(0.6)
-        .multilineTextAlignment(.center)
-        .padding(24)
-        .allowsHitTesting(false)
-    }
 }
 
-// MARK: Mirror
+// MARK: - Mirror
 
 private struct BackMirror: UIViewRepresentable {
     let client: StreamClient
@@ -652,145 +599,6 @@ enum TopBarSizeMode: String, CaseIterable, Identifiable {
     }
 }
 
-struct SessionViewMenu<Label: View>: View {
-    @ObservedObject var client: StreamClient
-    @Binding var textScale: Double?
-    let label: () -> Label
-    @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
-    @AppStorage(FloatingKeyboard.key) private var floatingKeyboard = false
-    @AppStorage("DuoDeck.keyboardLift") private var keyboardLift = true
-    @AppStorage("DuoDeck.precisionHoldZoom") private var precisionHoldZoom = true
-    @AppStorage(PointerSize.key) private var pointer = PointerSize.fallback.rawValue
-    @AppStorage("DuoDeck.pointerSensitivity") private var speed = 1.25
-    @AppStorage("DuoDeck.screenTrackingMode") private var trackingRaw = ScreenTrackingMode.direct.rawValue
-    @AppStorage("DuoDeck.portraitFullScreen") private var portraitFullScreen = false
-    @AppStorage("DuoDeck.lockViewportSize") private var lockViewportSize = false
-    @AppStorage("DuoDeck.topBarAutoHide") private var topBarAutoHide = false
-    @AppStorage("DuoDeck.transparentTopBar") private var transparentTopBar = true
-    @AppStorage(TopBarSizeMode.key) private var topBarSizeRaw = TopBarSizeMode.automatic.rawValue
-    @Environment(\.duoEnvironment) private var duo
-    /// Settings keeps the fine slider; these are its usual stops.
-    private static var speeds: [(title: String, value: Double)] { [
-        ("Slow", 0.85), ("Normal", 1.25), ("Fast", 1.7), ("Fastest", 2.2)] }
-
-    init(client: StreamClient, textScale: Binding<Double?>, @ViewBuilder label: @escaping () -> Label) {
-        self.client = client
-        _textScale = textScale
-        self.label = label
-    }
-
-    var body: some View {
-        Menu {
-            if duo.hinge != .unknown {
-                Picker(selection: $backScreen) {
-                    ForEach(BackScreenMode.allCases) { SwiftUI.Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
-                } label: {
-                    SwiftUI.Label("Back screen", systemImage: "iphone.gen3")
-                }
-                .pickerStyle(.menu)
-            }
-            Picker(selection: $trackingRaw) {
-                ForEach(ScreenTrackingMode.allCases) { mode in
-                    SwiftUI.Label(mode.title, systemImage: mode.systemImage).tag(mode.rawValue)
-                }
-            } label: {
-                SwiftUI.Label("Tracking mode", systemImage: (ScreenTrackingMode(rawValue: trackingRaw) ?? .direct).systemImage)
-            }
-            .pickerStyle(.menu)
-            Toggle(isOn: $precisionHoldZoom) {
-                SwiftUI.Label("Hold to zoom & click", systemImage: "plus.magnifyingglass")
-            }
-            Picker(selection: $portraitFullScreen) {
-                SwiftUI.Label("Split with controls", systemImage: "rectangle.split.1x2").tag(false)
-                SwiftUI.Label("Full screen", systemImage: "rectangle.portrait.inset.filled").tag(true)
-            } label: {
-                SwiftUI.Label("Portrait layout", systemImage: portraitFullScreen ? "rectangle.portrait.inset.filled" : "rectangle.split.1x2")
-            }
-            .pickerStyle(.menu)
-            Menu {
-                Picker("Keyboard style", selection: $floatingKeyboard) {
-                    SwiftUI.Label("iPhone keyboard", systemImage: "keyboard").tag(false)
-                    SwiftUI.Label("Floating (drag anywhere)", systemImage: "keyboard.badge.ellipsis").tag(true)
-                }
-                Toggle("Shift screen above keyboard", isOn: $keyboardLift)
-            } label: {
-                SwiftUI.Label("Keyboard", systemImage: floatingKeyboard ? "keyboard.badge.ellipsis" : "keyboard")
-            }
-            Divider()
-            Toggle(isOn: $lockViewportSize) {
-                SwiftUI.Label("Lock window size", systemImage: lockViewportSize ? "lock.fill" : "lock.open")
-            }
-            Menu {
-                Picker("Bar size", selection: $topBarSizeRaw) {
-                    ForEach(TopBarSizeMode.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                Toggle("Transparent bar", isOn: $transparentTopBar)
-                Toggle("Auto-hide bar", isOn: $topBarAutoHide)
-            } label: {
-                SwiftUI.Label("Top bar", systemImage: "menubar.rectangle")
-            }
-            Divider()
-            Picker(selection: $pointer) {
-                ForEach(PointerSize.allCases) { Text($0.title).tag($0.rawValue) }
-            } label: {
-                SwiftUI.Label("Pointer size", systemImage: "cursorarrow")
-            }
-            .pickerStyle(.menu)
-            Picker(selection: Binding(
-                get: { Self.speeds.min(by: { abs($0.value - speed) < abs($1.value - speed) })?.value ?? 1.25 },
-                set: { speed = $0 })) {
-                ForEach(Self.speeds, id: \.value) { Text($0.title).tag($0.value) }
-            } label: {
-                SwiftUI.Label("Pointer speed", systemImage: "gauge.with.dots.needle.67percent")
-            }
-            .pickerStyle(.menu)
-            if client.textScaleSelectable {
-                let offered = client.textScaleOffersOff
-                Picker(selection: Binding(
-                    get: { TextScale.position(of: textScale, offered: offered) },
-                    set: { textScale = TextScale.scale(at: $0) })) {
-                    ForEach(TextScale.detents(offered: offered), id: \.self) { Text(TextScale.title(at: $0)).tag($0) }
-                } label: {
-                    SwiftUI.Label("Text size", systemImage: "textformat.size")
-                }
-                .pickerStyle(.menu)
-            }
-            if let shown = client.settings.displayed {
-                Picker(selection: Binding(
-                    get: { shown.captureScale >= 1.5 ? 2.0 : 1.0 },
-                    set: { client.changeSettings(HostSettingsChange(captureScale: $0)) })) {
-                    Text("Retina (sharpest)").tag(2.0)
-                    Text("Standard (lighter, faster)").tag(1.0)
-                } label: {
-                    SwiftUI.Label("Resolution", systemImage: "display")
-                }
-                .pickerStyle(.menu)
-                if let modes = client.settings.host?.displayModes, !modes.isEmpty {
-                    Picker(selection: Binding(
-                        get: { shown.displayMode ?? "native" },
-                        set: { client.changeSettings(HostSettingsChange(displayMode: $0)) })) {
-                        ForEach(modes) { opt in
-                            if let detail = opt.detail, !detail.isEmpty {
-                                Text("\(opt.label) (\(detail))").tag(opt.id)
-                            } else {
-                                Text(opt.label).tag(opt.id)
-                            }
-                        }
-                    } label: {
-                        SwiftUI.Label("Mac display", systemImage: (shown.displayMode?.hasPrefix("vertical:") == true)
-                                      ? "rectangle.portrait.on.rectangle.portrait"
-                                      : "menubar.dock.rectangle")
-                    }
-                    .pickerStyle(.menu)
-                }
-            }
-        } label: {
-            label()
-        }
-        .accessibilityLabel("View options")
-    }
-}
-
 // MARK: - Zoom from the back
 
 /// Eases the front picture's zoom (StreamClient.pictureZoom) toward the back's dial and keeps the
@@ -855,201 +663,5 @@ final class BackZoomDriver: NSObject {
         }
         model.set(z)
         lastSet = model.zoom
-    }
-}
-
-/// The View menu's face in the bars of bar buttons: a bar button's tile, icon and caption.
-struct SessionViewBarLabel: View {
-    let width: CGFloat
-    let height: CGFloat
-    var radius: CGFloat = 16
-    var iconSize: CGFloat = 22
-    var iconBox: CGFloat? = nil
-    var spacing: CGFloat = 4
-
-    var body: some View {
-        VStack(spacing: spacing) {
-            Image(systemName: "eye")
-                .font(.system(size: iconSize))
-                .foregroundStyle(.primary)
-                .frame(height: iconBox)
-            Text("View")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-        .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
-        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-    }
-}
-
-// MARK: - Shift Left Edge
-
-/// Shift Left Edge, as iOS names it: a case that wraps the hinge covers a strip along the outer
-/// display's left edge (its left as seen held upright, the panel's own left). iOS's own switch does
-/// not move an app's outer-screen content, so the app keeps its content off that strip itself, on
-/// whichever side of the turned screen the strip is now.
-enum ShiftLeftEdge {
-    static let key = "DuoDeck.shiftLeftEdge"
-    static let widthKey = "DuoDeck.shiftLeftEdgeWidth"
-    static let defaultWidth = 28.0
-    static let widths: ClosedRange<Double> = 8...80
-}
-
-/// The strip a case covers, handed down so content inside a hosting controller can lay out around it.
-struct CoveredStrip: Equatable {
-    var edge: Edge = .leading
-    var inset: CGFloat = 0
-}
-
-extension EnvironmentValues {
-    @Entry var coveredStrip = CoveredStrip()
-}
-
-
-/// The covered strip becomes safe area, the way iOS treats a camera housing: backgrounds that ignore
-/// the safe area still fill the whole screen (under the case too, no black margins), while text,
-/// pictures and controls lay out in what shows, centred on it. While the width changes, a glowing
-/// line marks where the case's edge should sit, so the width can be matched to the case.
-struct ShiftLeftEdgeInset: ViewModifier {
-    @AppStorage(ShiftLeftEdge.key) private var on = false
-    @AppStorage(ShiftLeftEdge.widthKey) private var width = ShiftLeftEdge.defaultWidth
-    /// Where the panel's own left edge is in this screen's coordinates as it is turned now.
-    @State private var edge: Edge = .leading
-    @State private var guide = false
-    @State private var guideToken = 0
-
-    func body(content: Content) -> some View {
-        let inset = on ? CGFloat(width) : 0
-        content
-            .safeAreaPadding(Edge.Set(edge), inset)
-            .environment(\.coveredStrip, CoveredStrip(edge: edge, inset: inset))
-            .overlay(alignment: alignment) {
-            if on && guide {
-                let line = Color(red: 196 / 255, green: 181 / 255, blue: 253 / 255)
-                Rectangle()
-                    .fill(line)
-                    .frame(width: edge == .leading || edge == .trailing ? 3 : nil,
-                           height: edge == .top || edge == .bottom ? 3 : nil)
-                    .shadow(color: line, radius: 10)
-                    .padding(Edge.Set(edge), inset)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
-        }
-        .background { ShiftLeftEdgeProbe(edge: $edge) }
-        .animation(.easeOut(duration: 0.2), value: inset)
-        .animation(.easeOut(duration: 0.2), value: edge)
-        .onChange(of: width) { _, _ in flashGuide() }
-        .onChange(of: on) { _, now in if now { flashGuide() } }
-    }
-
-    private var alignment: Alignment {
-        switch edge {
-        case .leading: return .leading
-        case .trailing: return .trailing
-        case .top: return .top
-        case .bottom: return .bottom
-        }
-    }
-
-    private func flashGuide() {
-        guideToken += 1
-        let token = guideToken
-        withAnimation(.easeOut(duration: 0.15)) { guide = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-            guard token == guideToken else { return }
-            withAnimation(.easeOut(duration: 0.5)) { guide = false }
-        }
-    }
-}
-
-/// Finds the panel's own left edge in this view's coordinates: the side whose middle lies furthest
-/// left in the screen's fixed (unturned) coordinate space. Read from the screen itself rather than
-/// from the reported interface orientation, so it holds in every pose: upright, upside down, either
-/// side, book or L shape. Read on layout, on joining a window, and after every turn (a half turn
-/// changes no size, so layout alone would miss it).
-private struct ShiftLeftEdgeProbe: UIViewRepresentable {
-    @Binding var edge: Edge
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        view.isUserInteractionEnabled = false
-        view.onChange = report
-        return view
-    }
-
-    func updateUIView(_ view: ProbeView, context: Context) { view.onChange = report }
-
-    private func report(_ now: Edge) {
-        guard now != edge else { return }
-        edge = now
-    }
-
-    final class ProbeView: UIView {
-        var onChange: (Edge) -> Void = { _ in }
-        private var observing = false
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if window != nil, !observing {
-                observing = true
-                UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-                NotificationCenter.default.addObserver(self, selector: #selector(turned),
-                                                       name: UIDevice.orientationDidChangeNotification, object: nil)
-            }
-            read()
-        }
-
-        @objc private func turned() {
-            read()
-            // The scene finishes turning a moment after the device reports it.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.read() }
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            read()
-        }
-
-        private func read() {
-            guard let screen = window?.windowScene?.screen, bounds.width > 0, bounds.height > 0 else { return }
-            let fixed = screen.fixedCoordinateSpace
-            let sides: [(Edge, CGPoint)] = [
-                (.leading, CGPoint(x: bounds.minX, y: bounds.midY)),
-                (.trailing, CGPoint(x: bounds.maxX, y: bounds.midY)),
-                (.top, CGPoint(x: bounds.midX, y: bounds.minY)),
-                (.bottom, CGPoint(x: bounds.midX, y: bounds.maxY)),
-            ]
-            guard let left = sides.min(by: { convert($0.1, to: fixed).x < convert($1.1, to: fixed).x })?.0 else { return }
-            #if DEBUG
-            print("shiftLeftEdge: panel left is \(left), scene orientation \(window?.windowScene?.effectiveGeometry.interfaceOrientation.rawValue ?? -1), bounds \(Int(bounds.width))x\(Int(bounds.height))")
-            #endif
-            DispatchQueue.main.async { [weak self] in self?.onChange(left) }
-        }
-    }
-}
-
-/// The switch and its width, worded as iOS words its own.
-struct ShiftLeftEdgeControls: View {
-    @AppStorage(ShiftLeftEdge.key) private var on = false
-    @AppStorage(ShiftLeftEdge.widthKey) private var width = ShiftLeftEdge.defaultWidth
-
-    var body: some View {
-        Toggle("Shift Left Edge", isOn: $on)
-        if on {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Covered width")
-                    Spacer()
-                    Text("\(Int(width)) pt").monospacedDigit().foregroundStyle(.secondary)
-                }
-                Slider(value: $width, in: ShiftLeftEdge.widths, step: 2)
-                    .accessibilityLabel(Text("Covered width"))
-                    .accessibilityValue(Text("\(Int(width)) points"))
-            }
-        }
     }
 }

@@ -357,6 +357,9 @@ final class StreamClient: ObservableObject {
     /// Pixel size of the frames the host is sending, from the HEVC parameter sets. Input positions
     /// are fractions of this, so the overlay needs it to letterbox touches the way the layer does.
     @Published var videoSize: CGSize = .zero
+    /// Display & Sound › Text Size: device points per Mac point for a streamed window; nil until the
+    /// Mac window has been asked to fit (shown as 1×). One per session, read by the session's viewport.
+    @Published var textScale: Double? = nil
     // The pointer sprite (docs/pointer-visibility-plan.md §7.3; the rules are PointerPresence.swift's).
     // One sprite in the display view shows the Mac's pointer while the Mac, or another device, moved it
     // last (kind 26 says where), and this device's own only for the portrait trackpad (and the Pencil,
@@ -425,22 +428,6 @@ final class StreamClient: ObservableObject {
     }
     /// A pointer move `pointerFrameChanged` held back while input was paused.
     private var pointerMoveOwed = false
-    /// What the automatic tour decided (TourPolicy.nextSession): this session's, kept here rather
-    /// than with the stream screen, which goes with its session, so the automatic reconnect's
-    /// session can go on with it. StreamScreen reads and writes it. Main thread.
-    var tourSession = TourSession()
-
-    /// A session is connected: the automatic reconnect's goes on with the last one's tour decision
-    /// (TourPolicy.nextSession), any other decides afresh. Main thread.
-    func startTourSession(reconnected: Bool) {
-        tourSession = TourPolicy.nextSession(after: tourSession, reconnected: reconnected)
-        #if DEBUG
-        if tourSession.decided {
-            let layouts = [TourLayout.landscape, .portrait, .phone].filter { tourSession.offered.contains($0) }.map(\.rawValue)
-            print("tour: the automatic reconnect's session keeps the last one's decision (decided in: \(layouts.joined(separator: ", ")))")
-        }
-        #endif
-    }
     /// The last Viewport this session sent, so the local-cursor flag can be re-sent without
     /// re-measuring; nil once the session ends (`forgetViewport`). Main thread.
     var lastViewport: Viewport?
@@ -2115,7 +2102,6 @@ final class StreamClient: ObservableObject {
     /// search stops, and a session over AWDL or on Wi-Fi with the cable listed may move at once. Main
     /// thread.
     func markConnected(endpoint: NWEndpoint?, name: String) {
-        startTourSession(reconnected: reconnect != nil)
         reconnect = nil
         // Connected: no ask is left waiting (a pairing through a link's addresses leaves one), so the
         // home card never comes back for it with the connect screen.

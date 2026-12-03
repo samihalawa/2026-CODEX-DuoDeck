@@ -81,11 +81,11 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// The composition in progress, drawn over the picture: the Mac has none of it until it is chosen.
     private lazy var compositionLabel: UILabel = {
         let label = PaddedLabel()
-        label.font = .preferredFont(forTextStyle: .title3)
+        label.font = .preferredFont(forTextStyle: .caption1)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .label
         label.backgroundColor = .secondarySystemBackground.withAlphaComponent(0.92)
-        label.layer.cornerRadius = 8
+        label.layer.cornerRadius = 7
         label.layer.masksToBounds = true
         label.isHidden = true
         label.isUserInteractionEnabled = false
@@ -1758,13 +1758,14 @@ extension InputOverlayView {
         bringSubviewToFront(compositionLabel)
     }
 
-    /// The composition label's frame for its text, at the top middle of the picture.
+    /// The composition label's frame for its text: bottom centre of the picture's box (Stage page),
+    /// inside it and so inside one pane.
     private func layoutCompositionLabel() {
         let size = compositionLabel.sizeThatFits(CGSize(width: bounds.width - 32, height: .greatestFiniteMagnitude))
-        let anchor = compositionAnchor
         let width = min(size.width, bounds.width - 32)
-        compositionLabel.frame = CGRect(x: min(max(anchor.minX - width / 2, 16), bounds.width - 16 - width),
-                                        y: anchor.minY, width: width, height: size.height)
+        let height = min(size.height, max(0, bounds.height - 16))
+        compositionLabel.frame = CGRect(x: (bounds.width - width) / 2, y: bounds.height - 8 - height,
+                                        width: width, height: height)
     }
 }
 
@@ -1801,17 +1802,8 @@ final class InputOverlayProxy {
 
     /// The Keyboard button (and the portrait key row's keyboard cap).
     func toggleKeyboard() {
-        if FloatingKeyboard.enabled, let onFloatingToggle {
-            // iOS's own keyboard, if it was up from before the choice, goes: one keyboard at a time.
-            if policy.isOwn { setKeyboard(shown: false) }
-            onFloatingToggle()
-            return
-        }
         change("the Keyboard button") { $0.toggled() }
     }
-    /// The floating keyboard's switch (StreamScreen): the Keyboard button toggles it instead of iOS's
-    /// keyboard while FloatingKeyboard.enabled.
-    var onFloatingToggle: (() -> Void)?
     /// Takes the keyboard down or puts the person's back, and with it hardware-key forwarding to the
     /// Mac: the overlay forwards keys only while it is first responder. The Settings panel takes it
     /// down while open, so Esc reaches its Done button instead of the Mac, and puts the person's back

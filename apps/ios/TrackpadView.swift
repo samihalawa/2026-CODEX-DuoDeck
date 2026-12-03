@@ -37,20 +37,28 @@ struct Trackpad: View {
     var onFocusPoint: ((CGPoint) -> Void)? = nil
     /// A drag is held on the Mac (touch and hold, then move): the hint changes (`R4`).
     @State private var armed = false
+    /// The hint shows until the first gesture of the session.
+    @State private var used = false
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 26, style: .continuous) }
+    /// The system container shape (Trackpad page): no stroke, no shadow.
+    private var shape: some Shape { RoundedRectangle(cornerRadius: 16, style: .continuous) }
 
     var body: some View {
         ZStack {
             Color(.secondarySystemGroupedBackground)
             if armed { Color.accentColor.opacity(0.12) }
-            TrackpadView(send: send, setPointer: setPointer, feed: feed, onFingers: onFingers,
+            TrackpadView(send: send, setPointer: setPointer, feed: feed,
+                         onFingers: { fingers in
+                             if fingers > 0, !used { used = true }
+                             onFingers(fingers)
+                         },
                          latched: latched, onModifiersConsumed: onModifiersConsumed,
                          verticalSpan: verticalSpan, pointerSensitivity: pointerSensitivity, sendGesture: sendGesture,
                          precisionHoldZoomEnabled: precisionHoldZoomEnabled, videoSize: videoSize,
                          readZoom: readZoom, writeZoom: writeZoom, animateZoom: animateZoom,
                          onPrecisionZoomChange: onPrecisionZoomChange, onFocusPoint: onFocusPoint,
                          onDragArmed: { now in if armed != now { armed = now } })
+            if armed || !used {
             VStack {
                 Spacer(minLength: 0)
                 Text(armed ? "Dragging · lift to drop" : "Move with one finger · Scroll with two")
@@ -60,6 +68,7 @@ struct Trackpad: View {
             }
             .padding(16)
             .allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)

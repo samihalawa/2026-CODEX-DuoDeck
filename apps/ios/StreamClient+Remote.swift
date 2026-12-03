@@ -194,6 +194,13 @@ extension StreamClient {
         for macID in macGroups.keys where !kept.contains(macID) { setGroup(nil, for: macID) }
     }
 
+    /// Rename (the Macs list): the name shown for the Mac on this device only.
+    func rename(_ macID: String, to name: String?) {
+        guard let next = SavedMacs.renaming(macID, to: name, in: savedMacs) else { return }
+        savedMacs = next
+        persistSavedMacs()
+    }
+
     /// Forget: the record only. The Mac lists this device until it is removed there, and the
     /// status line says so.
     func forget(_ macID: String) {
@@ -238,9 +245,6 @@ extension StreamClient {
         StreamClient.pasteRightAwayKey,
         StreamClient.soundMutedKey,
         ThumbnailHold.key,
-        FloatingKeyboard.key,
-        FloatingKeyboard.clearKey,
-        FloatingKeyboard.sizeKey,
         BackScreenMode.key,
         PointerSize.key,
     ]
@@ -861,7 +865,6 @@ extension StreamClient {
         afterPairingWatch?.cancel()
         afterPairingWatch = nil
         // The automatic reconnect's remote dial goes on with the last session's tour decision.
-        startTourSession(reconnected: s.why == .automatic)
         reconnect = nil
         cancelHomeAsk(idleStatus: false)      // as at home (markConnected): no ask is left for the connect screen
         connected = true
@@ -913,6 +916,11 @@ extension StreamClient {
             afterPairingWatch = nil
             pairing = .idle
             status = failure == .remoteOff ? words : "\(name) is saved. Tap it to connect."
+            // The session cover opened at the pairing (A1): its stage shows Did Not Answer.
+            activeConnectMacID = nil
+            activeConnectMacName = nil
+            dialFailureMessage = words
+            dialFailureMacID = macID
         case .tap, .connectRemotely, .launchArgument:
             activeConnectMacID = nil
             activeConnectMacName = nil

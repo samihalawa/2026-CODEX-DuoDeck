@@ -15,59 +15,9 @@ import UIKit
 /// lazy element and no callback when a submenu opens: every Mac menu would have to be fetched ahead,
 /// each validated by the app on the Mac, a round trip each, at every change of the tree. The UIKit
 /// pull-down runs the same deferred elements as the iPad's bar (MacMenuElements).
-struct MacMenuButton: View {
-    @ObservedObject var client: StreamClient
-    let width: CGFloat
-    let height: CGFloat
-    var radius: CGFloat = 16
-    var iconSize: CGFloat = 22
-    var spacing: CGFloat = 4
-    /// On the phone, the symbol in a box this tall, as row 1's buttons draw theirs.
-    var iconBox: CGFloat? = nil
-    /// Opening the pull-down puts the drawer, the Settings panel and a thumbnail's lights away: one
-    /// thing open at a time. (While the Aa ruler is open the button is faded out and takes no touch.)
-    let onOpen: () -> Void
-    /// The pull-down went: what opening it put away comes back (the keyboard the Settings panel had
-    /// taken down, StreamScreen's `menusClosed`).
-    var onClose: () -> Void = {}
-
-    /// The pull-down shows: the button is drawn open (the accent), as the bar's buttons are.
-    @State private var open = false
-
+enum MacMenuButton {
     /// The SF Symbol, where the system has it (SF Symbols 4); the plain menu glyph otherwise.
     static let symbol: String = UIImage(systemName: "filemenu.and.selection") != nil ? "filemenu.and.selection" : "menubar.rectangle"
-
-    var body: some View {
-        BarButton(open: open, width: width, height: height, radius: radius, accessibilityLabel: "", action: {}) {
-            VStack(spacing: spacing) {
-                Image(systemName: Self.symbol)
-                    .font(.system(size: iconSize))
-                    .foregroundStyle(open ? Color.accentColor : .primary)
-                    .frame(height: iconBox)
-                Text("Menus")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(open ? Color.accentColor : .secondary)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .overlay {
-            MacMenuTrigger(client: client, open: $open, onOpen: onOpen, onClose: onClose)
-                .frame(width: width, height: height)
-        }
-        // The first-run tour's bar card lights it wherever it is drawn, and only then (TourPolicy):
-        // nothing drawn, nothing hit-tested.
-        .tourTarget(.menus)
-    }
-
-    /// Whether a bar holds the Menus button beside its other buttons and still one whole thumbnail
-    /// (the strip pads its thumbnails 8 pt at each end): `width` is the bar's row less its side
-    /// padding, `buttons` its buttons with Menus, and there is one gap between every two of its parts
-    /// (the strip one of them). Narrower, the bar would push its last buttons off the window (a
-    /// Slide Over, 320 pt), so the button is left out: the iPad's menu bar has the menus on iPadOS 26.
-    static func fits(width: CGFloat, buttons: Int, buttonWidth: CGFloat, gap: CGFloat, thumbWidth: CGFloat) -> Bool {
-        width >= CGFloat(buttons) * (buttonWidth + gap) + thumbWidth + 16
-    }
 }
 
 /// The clear UIKit button over the Menus button's look: `showsMenuAsPrimaryAction`, its menu the
@@ -121,7 +71,13 @@ struct MacMenuTrigger: UIViewRepresentable {
         let top = client.menus.top
         guard context.coordinator.built != top else { return }
         context.coordinator.built = top
-        button.menu = UIMenu(children: MacMenuElements.topMenus(client, barIdentifiers: false))
+        // The first row names the app, so it is clear whose menus these are; until the menus have
+        // arrived, one disabled row says so. The system menu stays inside the screen and scrolls.
+        let app = UIAction(title: client.menus.app ?? "Mac", attributes: .disabled) { _ in }
+        let menus: [UIMenuElement] = client.menus.version == nil
+            ? [UIAction(title: "Loading menus…", attributes: .disabled) { _ in }]
+            : MacMenuElements.topMenus(client, barIdentifiers: false)
+        button.menu = UIMenu(children: [UIMenu(options: .displayInline, children: [app])] + menus)
     }
 }
 

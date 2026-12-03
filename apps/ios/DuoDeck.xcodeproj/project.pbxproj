@@ -15,14 +15,12 @@
 		A1000001000000000000A101 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F101 /* PrivacyInfo.xcprivacy */; };
 		A1000001000000000000A007 /* StreamScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F008 /* StreamScreen.swift */; };
 		A1000001000000000000A008 /* InputOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F009 /* InputOverlay.swift */; };
-		A1000001000000000000A009 /* PortraitStreamScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F00A /* PortraitStreamScreen.swift */; };
 		A1000001000000000000A501 /* PhonePortraitLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F501 /* PhonePortraitLayout.swift */; };
 		A1000001000000000000A901 /* KeyChords.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F901 /* KeyChords.swift */; };
 		A1000001000000000000AC01 /* HardwareKeyboardPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FC01 /* HardwareKeyboardPolicy.swift */; };
 		A10000010000000000AC0138 /* TextComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000000FC0138 /* TextComposition.swift */; };
 		A1000001000000000000A00A /* TrackpadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F00B /* TrackpadView.swift */; };
 		B5C0000100000000000000A1 /* BackScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C0000100000000000000F1 /* BackScreen.swift */; };
-		B5C0000200000000000000A1 /* FloatingKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C0000200000000000000F1 /* FloatingKeyboard.swift */; };
 		A1000001000000000000A701 /* TrackpadGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F701 /* TrackpadGestures.swift */; };
 		A1000001000000000000AA01 /* AudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FA01 /* AudioDecoder.swift */; };
 		A1000001000000000000AA02 /* AudioPlayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FA02 /* AudioPlayout.swift */; };
@@ -37,6 +35,11 @@
 		A1000001000000000000AC64 /* StreamClient+Clipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FC64 /* StreamClient+Clipboard.swift */; };
 		A1000001000000000000AD64 /* ClipboardChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FD64 /* ClipboardChip.swift */; };
 		A1000001000000000000AE65 /* StreamZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FE65 /* StreamZoom.swift */; };
+		B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B211885D7D26AD1EC901929C /* SessionParts.swift */; };
+		B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BE68B6E875CF3DB61F8440 /* HelpView.swift */; };
+		B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */; };
+		B3470CED98514CC04F69D6F4 /* DecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2470CED98514CC04F69D6F4 /* DecksView.swift */; };
+		B3B1255785957EC8847A4970 /* SessionTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2B1255785957EC8847A4970 /* SessionTips.swift */; };
 		B398216C3D7734E473DC860D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B298216C3D7734E473DC860D /* SettingsView.swift */; };
 		B3D099451A5D4BEDA2572656 /* Decks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D099451A5D4BEDA2572656 /* Decks.swift */; };
 		A1000001000000000000A113 /* ThumbnailHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F113 /* ThumbnailHold.swift */; };
@@ -60,14 +63,11 @@
 		A1000001000000000000A601 /* StreamClient+Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F601 /* StreamClient+Home.swift */; };
 		A1000001000000000000A01A /* CodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F01A /* CodeScanner.swift */; };
 		A1000001000000000000A01B /* AddMacCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F01B /* AddMacCard.swift */; };
-		A1000001000000000000A01C /* PairingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F01C /* PairingOverlay.swift */; };
 		A1000001000000000000A040 /* MacMenuState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F040 /* MacMenuState.swift */; };
 		A1000001000000000000A041 /* MacMenuElements.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F041 /* MacMenuElements.swift */; };
 		A1000001000000000000A042 /* MacMenuHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F042 /* MacMenuHub.swift */; };
 		A1000001000000000000A043 /* DuoDeckAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F043 /* DuoDeckAppDelegate.swift */; };
 		A1000001000000000000A044 /* MacMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F044 /* MacMenuButton.swift */; };
-		A1000001000000000000A401 /* TourPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F401 /* TourPolicy.swift */; };
-		A1000001000000000000A402 /* TourOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000F402 /* TourOverlay.swift */; };
 		A1000001000000000000AB01 /* DuoPosture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FB01 /* DuoPosture.swift */; };
 		A1000001000000000000AB02 /* DuoPostureReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FB02 /* DuoPostureReader.swift */; };
 /* End PBXBuildFile section */
@@ -84,14 +84,12 @@
 		A1000001000000000000F007 /* DuoDeck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DuoDeck.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000001000000000000F008 /* StreamScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamScreen.swift; sourceTree = "<group>"; };
 		A1000001000000000000F009 /* InputOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputOverlay.swift; sourceTree = "<group>"; };
-		A1000001000000000000F00A /* PortraitStreamScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortraitStreamScreen.swift; sourceTree = "<group>"; };
 		A1000001000000000000F501 /* PhonePortraitLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePortraitLayout.swift; sourceTree = "<group>"; };
 		A1000001000000000000F901 /* KeyChords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyChords.swift; sourceTree = "<group>"; };
 		A1000001000000000000FC01 /* HardwareKeyboardPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareKeyboardPolicy.swift; sourceTree = "<group>"; };
 		A10000010000000000FC0138 /* TextComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextComposition.swift; sourceTree = "<group>"; };
 		A1000001000000000000F00B /* TrackpadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadView.swift; sourceTree = "<group>"; };
 		B5C0000100000000000000F1 /* BackScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackScreen.swift; sourceTree = "<group>"; };
-		B5C0000200000000000000F1 /* FloatingKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingKeyboard.swift; sourceTree = "<group>"; };
 		A1000001000000000000F701 /* TrackpadGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackpadGestures.swift; sourceTree = "<group>"; };
 		A1000001000000000000FA01 /* AudioDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDecoder.swift; sourceTree = "<group>"; };
 		A1000001000000000000FA02 /* AudioPlayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayout.swift; sourceTree = "<group>"; };
@@ -105,6 +103,11 @@
 		A1000001000000000000FC64 /* StreamClient+Clipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamClient+Clipboard.swift"; sourceTree = "<group>"; };
 		A1000001000000000000FD64 /* ClipboardChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardChip.swift; sourceTree = "<group>"; };
 		A1000001000000000000FE65 /* StreamZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamZoom.swift; sourceTree = "<group>"; };
+		B211885D7D26AD1EC901929C /* SessionParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionParts.swift; sourceTree = "<group>"; };
+		B2BE68B6E875CF3DB61F8440 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
+		B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointerSettingsView.swift; sourceTree = "<group>"; };
+		B2470CED98514CC04F69D6F4 /* DecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecksView.swift; sourceTree = "<group>"; };
+		B2B1255785957EC8847A4970 /* SessionTips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTips.swift; sourceTree = "<group>"; };
 		B298216C3D7734E473DC860D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B2D099451A5D4BEDA2572656 /* Decks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Decks.swift; sourceTree = "<group>"; };
 		A1000001000000000000F113 /* ThumbnailHold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailHold.swift; sourceTree = "<group>"; };
@@ -128,14 +131,11 @@
 		A1000001000000000000F601 /* StreamClient+Home.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamClient+Home.swift"; sourceTree = "<group>"; };
 		A1000001000000000000F01A /* CodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeScanner.swift; sourceTree = "<group>"; };
 		A1000001000000000000F01B /* AddMacCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMacCard.swift; sourceTree = "<group>"; };
-		A1000001000000000000F01C /* PairingOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingOverlay.swift; sourceTree = "<group>"; };
 		A1000001000000000000F040 /* MacMenuState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMenuState.swift; sourceTree = "<group>"; };
 		A1000001000000000000F041 /* MacMenuElements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMenuElements.swift; sourceTree = "<group>"; };
 		A1000001000000000000F042 /* MacMenuHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMenuHub.swift; sourceTree = "<group>"; };
 		A1000001000000000000F043 /* DuoDeckAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoDeckAppDelegate.swift; sourceTree = "<group>"; };
 		A1000001000000000000F044 /* MacMenuButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMenuButton.swift; sourceTree = "<group>"; };
-		A1000001000000000000F401 /* TourPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TourPolicy.swift; sourceTree = "<group>"; };
-		A1000001000000000000F402 /* TourOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TourOverlay.swift; sourceTree = "<group>"; };
 		A1000001000000000000FB01 /* DuoPosture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPosture.swift; sourceTree = "<group>"; };
 		A1000001000000000000FB02 /* DuoPostureReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPostureReader.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -163,7 +163,6 @@
 				A1000001000000000000F011 /* StreamClient+Viewport.swift */,
 				A1000001000000000000F010 /* DiagnosticsHUD.swift */,
 				A1000001000000000000F008 /* StreamScreen.swift */,
-				A1000001000000000000F00A /* PortraitStreamScreen.swift */,
 				A1000001000000000000F501 /* PhonePortraitLayout.swift */,
 				A1000001000000000000F901 /* KeyChords.swift */,
 				A1000001000000000000FC01 /* HardwareKeyboardPolicy.swift */,
@@ -172,11 +171,14 @@
 				A1000001000000000000FC64 /* StreamClient+Clipboard.swift */,
 				A1000001000000000000FD64 /* ClipboardChip.swift */,
 				A1000001000000000000FE65 /* StreamZoom.swift */,
+				B211885D7D26AD1EC901929C /* SessionParts.swift */,
+				B2BE68B6E875CF3DB61F8440 /* HelpView.swift */,
+				B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */,
+				B2470CED98514CC04F69D6F4 /* DecksView.swift */,
+				B2B1255785957EC8847A4970 /* SessionTips.swift */,
 				B298216C3D7734E473DC860D /* SettingsView.swift */,
 				B2D099451A5D4BEDA2572656 /* Decks.swift */,
 				A1000001000000000000F113 /* ThumbnailHold.swift */,
-				A1000001000000000000F402 /* TourOverlay.swift */,
-				A1000001000000000000F401 /* TourPolicy.swift */,
 				A1000001000000000000FB01 /* DuoPosture.swift */,
 				A1000001000000000000FB02 /* DuoPostureReader.swift */,
 				A1000001000000000000F003 /* StreamClient.swift */,
@@ -193,14 +195,12 @@
 				A1000001000000000000F009 /* InputOverlay.swift */,
 				A1000001000000000000F00B /* TrackpadView.swift */,
 				B5C0000100000000000000F1 /* BackScreen.swift */,
-				B5C0000200000000000000F1 /* FloatingKeyboard.swift */,
 				A1000001000000000000F701 /* TrackpadGestures.swift */,
 				A1000001000000000000FA01 /* AudioDecoder.swift */,
 				A1000001000000000000FA02 /* AudioPlayout.swift */,
 				A1000001000000000000FA03 /* AudioOutput.swift */,
 				A1000001000000000000FA04 /* StreamClient+Audio.swift */,
 				A1000001000000000000F00C /* MockCatalog.swift */,
-				A1000001000000000000F01C /* PairingOverlay.swift */,
 				A1000001000000000000F01B /* AddMacCard.swift */,
 				A1000001000000000000F01A /* CodeScanner.swift */,
 				A1000001000000000000F019 /* StreamClient+Remote.swift */,
@@ -323,7 +323,6 @@
 				A1000001000000000000A011 /* StreamClient+Viewport.swift in Sources */,
 				A1000001000000000000A010 /* DiagnosticsHUD.swift in Sources */,
 				A1000001000000000000A007 /* StreamScreen.swift in Sources */,
-				A1000001000000000000A009 /* PortraitStreamScreen.swift in Sources */,
 				A1000001000000000000A501 /* PhonePortraitLayout.swift in Sources */,
 				A1000001000000000000A901 /* KeyChords.swift in Sources */,
 				A1000001000000000000AC01 /* HardwareKeyboardPolicy.swift in Sources */,
@@ -332,11 +331,14 @@
 				A1000001000000000000AC64 /* StreamClient+Clipboard.swift in Sources */,
 				A1000001000000000000AD64 /* ClipboardChip.swift in Sources */,
 				A1000001000000000000AE65 /* StreamZoom.swift in Sources */,
+				B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */,
+				B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */,
+				B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */,
+				B3470CED98514CC04F69D6F4 /* DecksView.swift in Sources */,
+				B3B1255785957EC8847A4970 /* SessionTips.swift in Sources */,
 				B398216C3D7734E473DC860D /* SettingsView.swift in Sources */,
 				B3D099451A5D4BEDA2572656 /* Decks.swift in Sources */,
 				A1000001000000000000A113 /* ThumbnailHold.swift in Sources */,
-				A1000001000000000000A402 /* TourOverlay.swift in Sources */,
-				A1000001000000000000A401 /* TourPolicy.swift in Sources */,
 				A1000001000000000000AB01 /* DuoPosture.swift in Sources */,
 				A1000001000000000000AB02 /* DuoPostureReader.swift in Sources */,
 				A1000001000000000000A003 /* StreamClient.swift in Sources */,
@@ -353,14 +355,12 @@
 				A1000001000000000000A008 /* InputOverlay.swift in Sources */,
 				A1000001000000000000A00A /* TrackpadView.swift in Sources */,
 				B5C0000100000000000000A1 /* BackScreen.swift in Sources */,
-				B5C0000200000000000000A1 /* FloatingKeyboard.swift in Sources */,
 				A1000001000000000000A701 /* TrackpadGestures.swift in Sources */,
 				A1000001000000000000AA01 /* AudioDecoder.swift in Sources */,
 				A1000001000000000000AA02 /* AudioPlayout.swift in Sources */,
 				A1000001000000000000AA03 /* AudioOutput.swift in Sources */,
 				A1000001000000000000AA04 /* StreamClient+Audio.swift in Sources */,
 				A1000001000000000000A00B /* MockCatalog.swift in Sources */,
-				A1000001000000000000A01C /* PairingOverlay.swift in Sources */,
 				A1000001000000000000A01B /* AddMacCard.swift in Sources */,
 				A1000001000000000000A01A /* CodeScanner.swift in Sources */,
 				A1000001000000000000A019 /* StreamClient+Remote.swift in Sources */,
