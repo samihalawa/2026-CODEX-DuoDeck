@@ -28,14 +28,14 @@ enum ScreenTrackingMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .direct: "Direct Touch"
+        case .direct: "Touch"
         case .trackpad: "Trackpad"
         }
     }
 
     var shortTitle: String {
         switch self {
-        case .direct: "Direct"
+        case .direct: "Touch"
         case .trackpad: "Trackpad"
         }
     }

@@ -236,7 +236,6 @@ extension StreamClient {
         "DuoDeck.topBarAutoHide",
         "DuoDeck.transparentTopBar",
         "DuoDeck.portraitSplitOffset",
-        "DuoDeck.focusMode",
         "DuoDeck.haptics",
         StreamClient.largerPictureKey,
         StreamClient.reverseScrollKey,
