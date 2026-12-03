@@ -238,7 +238,6 @@ extension StreamClient {
         "DuoDeck.portraitSplitOffset",
         "DuoDeck.focusMode",
         "DuoDeck.haptics",
-        TopBarSizeMode.key,
         StreamClient.largerPictureKey,
         StreamClient.reverseScrollKey,
         StreamClient.clipboardKey,

@@ -965,44 +965,6 @@ struct AppsPanel: View {
     }
 }
 
-// MARK: - Layout thresholds kept for the Macs list
-
-enum DuoLayout {
-    case innerLandscape, innerPortrait, outerPortrait, outerLandscape
-
-    /// Narrower than this and taller than wide: the outer display held upright.
-    static let outerMaxWidth: CGFloat = 600
-    /// Shorter than this and wider than tall: the outer display on its side.
-    static let outerMaxHeight: CGFloat = 560
-
-    static func of(_ size: CGSize) -> DuoLayout {
-        if size.height > size.width, size.width < outerMaxWidth { return .outerPortrait }
-        if size.width > size.height, size.height < outerMaxHeight { return .outerLandscape }
-        return size.width > size.height ? .innerLandscape : .innerPortrait
-    }
-
-    /// The laptop layout, inner or outer: stream on top, the key row and the trackpad below. Only
-    /// there does the device draw its own pointer, for the trackpad (PointerPresence).
-    var isPortrait: Bool { self == .innerPortrait || self == .outerPortrait }
-
-    /// Whether `.outerPortrait` draws the phone's arrangement: on an iPhone, yes; on an iPad (a
-    /// window narrower than 600 pt held upright), no: the compact halves, as before. DEBUG:
-    /// `-DuoDeckIdiom pad` (or `phone`) draws the other device's, so the harness can photograph an
-    /// iPad window's on an iPhone simulator (ContentView's contract).
-    static var phoneArrangement: Bool {
-        #if DEBUG
-        switch UserDefaults.standard.string(forKey: "DuoDeckIdiom") {
-        case "pad"?: return false
-        case "phone"?: return true
-        default: break
-        }
-        #endif
-        return UIDevice.current.userInterfaceIdiom == .phone
-    }
-
-    /// Whether a screen of this size draws the phone's arrangement.
-    static func drawsPhone(_ size: CGSize) -> Bool { of(size) == .outerPortrait && phoneArrangement }
-}
 // MARK: - The link's line
 
 /// The line over the stream while the link cannot carry the quality (docs/remote-bundle-plan.md §6.7):

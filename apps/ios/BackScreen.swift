@@ -585,20 +585,6 @@ enum PointerSize: String, CaseIterable, Identifiable {
 /// The session's live view options, beside Keyboard and Shortcuts rather than in Settings: the back
 /// screen (iPhone Duo), the pointer's size, the window's text size (bigger text means a smaller Mac
 /// window, as Aa) and the stream's resolution (Standard is lighter and quicker than Retina).
-enum TopBarSizeMode: String, CaseIterable, Identifiable {
-    case automatic, compact, regular
-    static let key = "DuoDeck.topBarSize"
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .automatic: return "Auto-resize"
-        case .compact: return "Compact"
-        case .regular: return "Standard"
-        }
-    }
-}
-
 // MARK: - Zoom from the back
 
 /// Eases the front picture's zoom (StreamClient.pictureZoom) toward the back's dial and keeps the
