@@ -370,30 +370,3 @@ struct PlanView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
-
-// MARK: - Transitional shims for ContentView (removed with its Help section and row tiles)
-
-/// Former icon tile: now a plain SF Symbol, no tile (C3).
-struct GlyphTile: View {
-    let symbol: String
-    var muted = false
-    var size: CGFloat = 29
-    var body: some View {
-        Image(systemName: symbol)
-            .foregroundStyle(muted ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            .accessibilityHidden(true)
-    }
-}
-
-/// Former plan pill: the plan's StatusBadge.
-struct PlanBadge: View {
-    let pro: Bool
-    var feature = false
-    var body: some View { StatusBadge(label: pro ? "Pro" : "Free") }
-}
-
-/// Former Account page reached from the Macs list.
-struct AccountPlanPage: View {
-    @ObservedObject var client: StreamClient
-    var body: some View { AccountView(client: client) }
-}
