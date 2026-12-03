@@ -18,7 +18,6 @@ enum ConnectionList {
     /// called Other would be a second section of that title.
     static let otherTitle = "Other"
     static let maxGroupLength = 32
-    static let twoColumnMinWidth: CGFloat = 340
 
     /// The arrangement of an install whose person never chose one: tiles (the maintainer, 2026-10-27: "make tiles
     /// not list the default behavior of the app"; until then the list, the maintainer on issue #116). A choice
@@ -272,11 +271,5 @@ enum ConnectionList {
             let id = String(file.dropLast(4))
             return !keepingMacIDs.contains(id)
         }
-    }
-
-    /// How many tile columns fit `width`: 2 columns at 340 pt and wider, 1 column on narrower
-    /// screens or at accessibility text sizes.
-    static func columns(forWidth width: CGFloat, accessibleText: Bool) -> Int {
-        (!accessibleText && width >= twoColumnMinWidth) ? 2 : 1
     }
 }

@@ -80,9 +80,6 @@ MUTANTS = [
     ("previewFileName length uncapped", "macID.count <= 128,", ""),
     ("stalePreviewFiles deletes non-jpg", "guard file.hasSuffix(\".jpg\") else { return false }", "if !file.hasSuffix(\".jpg\") { return true }"),
     ("stalePreviewFiles deletes kept Macs", "return !keepingMacIDs.contains(id)", "return keepingMacIDs.contains(id)"),
-    # Tiles' columns.
-    ("columns ignores accessibleText", "(!accessibleText && width >= twoColumnMinWidth) ? 2 : 1", "width >= twoColumnMinWidth ? 2 : 1"),
-    ("columns boundary off by one", "width >= twoColumnMinWidth", "width > twoColumnMinWidth"),
     # The picture's size (the stream's last keyframe, decoded).
     ("the picture as wide as the video", "let width = min((previewPoints * previewScale).rounded(.down), video.width.rounded(.down))",
      "let width = video.width.rounded(.down)"),

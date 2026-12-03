@@ -1,7 +1,7 @@
 // ConnectionList (iOSClient): the connect screen's list vs. tiles style, when a session's end keeps a
 // picture for a tile, the picture's size and its black test, when a decoded picture lands, when
 // Disconnect asks the Mac for a fresh keyframe first, per-Mac groups and sections, preview JPEG
-// filenames and pruning, and tile column count. Compiled with iOSClient/ConnectionList.swift and
+// filenames and pruning. Compiled with iOSClient/ConnectionList.swift and
 // iOSClient/KeyframeRecovery.swift (its spacing) (run.sh).
 import Foundation
 import CoreGraphics
@@ -173,12 +173,6 @@ check(C.previewFileName(for: "") == nil && C.previewFileName(for: "../secret") =
       "empty, traversal, slash, dot or oversized Mac IDs refused")
 let files = ["M1.jpg", "M2.jpg", "notes.txt", "M3.jpg"]
 check(C.stalePreviewFiles(in: files, keepingMacIDs: ["M1", "M3"]) == ["M2.jpg"], "only stale .jpg files are pruned")
-
-// Tile columns: 2 columns at >= 340 pt, 1 column on narrower widths or at accessibility text sizes.
-check(C.columns(forWidth: 380, accessibleText: false) == 2 && C.columns(forWidth: 340, accessibleText: false) == 2,
-      "340 pt and wider: 2 tile columns")
-check(C.columns(forWidth: 339, accessibleText: false) == 1 && C.columns(forWidth: 380, accessibleText: true) == 1,
-      "narrower than 340 pt or accessibility text size: 1 tile column")
 
 // The picture's size: the stream's last keyframe decoded at most 320 pt wide at 2x (640 pixels), in
 // the video's shape, never wider than the video, the height rounded down and at least a pixel.
