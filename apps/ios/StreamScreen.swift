@@ -62,6 +62,11 @@ struct StreamScreen: View {
     @AppStorage(SessionPreferences.hideBarAutomatically) private var hideBarAutomatically = SessionPreferences.hideBarAutomaticallyDefault
     @AppStorage(SessionPreferences.showDeckRow) private var showDeckRow = true
     @AppStorage(SessionPreferences.keyRow) private var keyRowOn = true
+    @AppStorage(SessionPreferences.keepPictureAboveKeyboard) private var keepPictureAbove = true
+    /// The picture's box on screen now (it may be smaller than `panelSize` with the keyboard up).
+    @State private var stageBox: CGSize = .zero
+    /// Landscape iPhone with the keyboard up: the picture is zoomed in on the pointer and follows it.
+    @State private var followingPointer = false
 
     init(client: StreamClient) {
         self.client = client
@@ -257,7 +262,7 @@ struct StreamScreen: View {
             }
             stage(natural: natural)
                 .padding(8)
-                .padding(.trailing, barShown ? 0 : 52)
+                .padding(.trailing, barShown || (phone && kb > 0) ? 0 : 52)
                 .frame(maxHeight: .infinity)
                 .background(Color.black)
                 .overlay(alignment: .topTrailing) {
@@ -272,6 +277,26 @@ struct StreamScreen: View {
             Color.clear.frame(height: kb)
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: barShown)
+        // Keyboard up on landscape iPhone (B33): the picture, about 150 pt high above the key row,
+        // is zoomed in on the pointer and follows it while Keep Picture Above Keyboard is on.
+        .task(id: phone && kb > 0 && keepPictureAbove) {
+            guard phone, kb > 0, keepPictureAbove else {
+                if followingPointer { followingPointer = false; zoom.animate(to: StreamZoom()) }
+                return
+            }
+            followingPointer = true
+            var last: CGPoint? = nil
+            while !Task.isCancelled {
+                let pointer = client.shownPointer ?? client.displayView.lastPointer
+                if pointer != last, stageBox.width > 0, stageBox.height > 0, !zoom.precisionZoomActive {
+                    last = pointer
+                    let video = HEVCDisplayView.videoRect(in: CGRect(origin: .zero, size: stageBox), videoSize: client.videoSize)
+                    let point = CGPoint(x: video.minX + pointer.x * video.width, y: video.minY + pointer.y * video.height)
+                    zoom.animate(to: StreamZoom.centered(on: point, scale: 2, in: stageBox), duration: 0.18)
+                }
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+        }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { barTouch += 1 })
         .task(id: "\(autoHide)-\(barRevealed)-\(barTouch)-\(panelOpen)-\(keyboardShown)") {
@@ -500,6 +525,7 @@ struct StreamScreen: View {
         .onChange(of: natural, initial: true) { _, box in
             if box.width > 0, box.height > 0 { panelSize = box }
         }
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { stageBox = $0 }
     }
 
     /// The one state the Stage shows, if any (Stage page), in the order that decides.

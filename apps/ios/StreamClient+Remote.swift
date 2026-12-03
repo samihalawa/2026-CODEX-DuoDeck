@@ -429,6 +429,38 @@ extension StreamClient {
         session.start()
     }
 
+    /// The web-auth sheet's confirmation: a fresh, private sign-in that must be the same account.
+    /// Returns its token, or nil when it was cancelled, failed or was another account.
+    private func confirmInWebAuth(userId: String) async -> String? {
+        let pkce = MegawebsAuthClient.makePKCE()
+        let url = MegawebsAuthClient.authorizeURL(pkce: pkce)
+        let provider = IOSAuthPresentationProvider()
+        authPresentationProvider = provider
+        defer { authPresentationProvider = nil }
+        let callback: URL? = await withCheckedContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "duodeck") { url, _ in
+                continuation.resume(returning: url)
+            }
+            session.presentationContextProvider = provider
+            session.prefersEphemeralWebBrowserSession = true
+            if !session.start() { continuation.resume(returning: nil) }
+        }
+        guard let callback,
+              let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
+        else { return nil }
+        do {
+            let fresh = try await MegawebsAuthClient.exchangeOAuthCode(code: code, verifier: pkce.verifier)
+            guard fresh.user.id == userId else {
+                authError = "That was another account. Your account was not deleted."
+                return nil
+            }
+            return fresh.accessToken
+        } catch {
+            authError = "Could not confirm in the sign-in sheet. Your account was not deleted."
+            return nil
+        }
+    }
+
     func switchAccountMegawebs() {
         signInWithMegawebs(ephemeral: true)
     }
@@ -451,9 +483,12 @@ extension StreamClient {
         }
     }
 
+    /// Delete Account… asks in the app first, then confirms in the web-auth sheet (AccountScreen):
+    /// the person signs in once more as the same account in the system sheet, and only that fresh
+    /// sign-in deletes. Cancel in the sheet deletes nothing.
     func deleteAccountMegawebs() async -> Bool {
         guard let userId = account?.user.id,
-              let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService),
+              MegawebsAuthClient.loadToken(service: Self.authKeychainService) != nil,
               MegawebsAuthClient.capabilities.deleteAccountEndpoint else {
             authError = "Account deletion is unavailable right now."
             return false
@@ -461,6 +496,7 @@ extension StreamClient {
         authDeleting = true
         authError = nil
         defer { authDeleting = false }
+        guard let token = await confirmInWebAuth(userId: userId) else { return false }
         do {
             try await MegawebsAuthClient.deleteAccount(token: token)
             let d = UserDefaults.standard

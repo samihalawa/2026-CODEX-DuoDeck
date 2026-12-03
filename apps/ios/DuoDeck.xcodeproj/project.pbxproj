@@ -34,6 +34,7 @@
 		A1000001000000000000AC64 /* StreamClient+Clipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FC64 /* StreamClient+Clipboard.swift */; };
 		A1000001000000000000AD64 /* ClipboardChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FD64 /* ClipboardChip.swift */; };
 		A1000001000000000000AE65 /* StreamZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FE65 /* StreamZoom.swift */; };
+		B39CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */; };
 		B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B211885D7D26AD1EC901929C /* SessionParts.swift */; };
 		B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BE68B6E875CF3DB61F8440 /* HelpView.swift */; };
 		B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */; };
@@ -101,6 +102,7 @@
 		A1000001000000000000FC64 /* StreamClient+Clipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamClient+Clipboard.swift"; sourceTree = "<group>"; };
 		A1000001000000000000FD64 /* ClipboardChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardChip.swift; sourceTree = "<group>"; };
 		A1000001000000000000FE65 /* StreamZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamZoom.swift; sourceTree = "<group>"; };
+		B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldSafeDialog.swift; sourceTree = "<group>"; };
 		B211885D7D26AD1EC901929C /* SessionParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionParts.swift; sourceTree = "<group>"; };
 		B2BE68B6E875CF3DB61F8440 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
 		B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointerSettingsView.swift; sourceTree = "<group>"; };
@@ -168,6 +170,7 @@
 				A1000001000000000000FC64 /* StreamClient+Clipboard.swift */,
 				A1000001000000000000FD64 /* ClipboardChip.swift */,
 				A1000001000000000000FE65 /* StreamZoom.swift */,
+				B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */,
 				B211885D7D26AD1EC901929C /* SessionParts.swift */,
 				B2BE68B6E875CF3DB61F8440 /* HelpView.swift */,
 				B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */,
@@ -327,6 +330,7 @@
 				A1000001000000000000AC64 /* StreamClient+Clipboard.swift in Sources */,
 				A1000001000000000000AD64 /* ClipboardChip.swift in Sources */,
 				A1000001000000000000AE65 /* StreamZoom.swift in Sources */,
+				B39CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift in Sources */,
 				B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */,
 				B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */,
 				B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */,

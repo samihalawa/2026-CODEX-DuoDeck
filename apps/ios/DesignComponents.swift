@@ -219,7 +219,7 @@ struct AccountView: View {
                                 Button("Remove", role: .destructive) { removing = device }
                             }
                         }
-                        .confirmationDialog("Remove \(device.deviceName)?",
+                        .foldSafeConfirmationDialog("Remove \(device.deviceName)?",
                                             isPresented: Binding(get: { removing?.deviceId == device.deviceId },
                                                                  set: { if !$0 { removing = nil } }),
                                             titleVisibility: .visible) {
@@ -241,7 +241,7 @@ struct AccountView: View {
                     .disabled(client.authWorking || client.authDeleting)
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
                     .disabled(client.authDeleting)
-                    .confirmationDialog("Sign Out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                    .foldSafeConfirmationDialog("Sign Out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                         Button("Sign Out", role: .destructive) { client.signOutMegawebs() }
                         Button("Cancel", role: .cancel) {}
                     } message: {
@@ -249,7 +249,7 @@ struct AccountView: View {
                     }
                 Button("Delete Account…", role: .destructive) { confirmDelete = true }
                     .disabled(client.authDeleting)
-                    .confirmationDialog("Delete Your Account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    .foldSafeConfirmationDialog("Delete Your Account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                         Button("Delete Account…", role: .destructive) {
                             Task { _ = await client.deleteAccountMegawebs() }
                         }

@@ -57,14 +57,14 @@ struct DecksView: View {
         .navigationTitle("Decks")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
-        .alert("Rename Deck", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        .foldSafeAlert("Rename Deck", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
             Button("Rename") {
                 if var deck = renaming { deck.name = newName; store.update(deck) }
             }
         }
-        .confirmationDialog(deckDeleteTitle(deleting), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+        .foldSafeConfirmationDialog(deckDeleteTitle(deleting), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
             Button("Delete Deck", role: .destructive) {
                 if let deck = deleting { store.delete([deck.id]) }
@@ -147,7 +147,7 @@ struct DeckView: View {
                 }
                 if store.decks.count > 1 {
                     Button("Delete Deck", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog(deckDeleteTitle(deck), isPresented: $confirmDelete, titleVisibility: .visible) {
+                        .foldSafeConfirmationDialog(deckDeleteTitle(deck), isPresented: $confirmDelete, titleVisibility: .visible) {
                             Button("Delete Deck", role: .destructive) {
                                 store.delete([deck.id])
                                 if case .deck(deckID)? = path.last { path.removeLast() }

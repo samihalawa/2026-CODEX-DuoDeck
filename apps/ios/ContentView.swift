@@ -1111,6 +1111,13 @@ struct ConnectScreen: View {
     @State private var renameGroupText = ""
     @State private var removeGroupTarget: String?
     @State private var updateNotice: String?
+    /// The upright Duo's one list (B8): each row's place with the list scrolled to its top, in the
+    /// screen's space, and the scroll offset now. The FoldSpacer goes before the first row that would
+    /// rest on the fold gutter, and moves with the rows when the list scrolls.
+    @State private var foldRows: [String: ClosedRange<CGFloat>] = [:]
+    @State private var foldScroll: CGFloat = 0
+    @State private var foldSpacer: (before: String, height: CGFloat)? = nil
+    @State private var foldY: CGFloat? = nil
     @Environment(\.duoEnvironment) private var duoEnvironment
     @Environment(\.horizontalSizeClass) private var widthClass
 
@@ -1200,7 +1207,7 @@ struct ConnectScreen: View {
             .duoLog(DuoPosture.read(geo, duoEnvironment), size: geo.size, screen: "macs")
         }
         .ignoresSafeArea(.keyboard)
-        .alert("Rename Mac", isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })) {
+        .foldSafeAlert("Rename Mac", isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })) {
             TextField("Name", text: $renameText)
             Button("Rename") { if let id = renameTarget { client.rename(id, to: renameText) } }
             Button("Cancel", role: .cancel) {}
@@ -1209,21 +1216,21 @@ struct ConnectScreen: View {
         }
         .background {
             Color.clear
-                .alert("New Group", isPresented: Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })) {
+                .foldSafeAlert("New Group", isPresented: Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })) {
                     TextField("Name", text: $newGroupName)
                     Button("Move") { if let id = newGroupFor { client.setGroup(newGroupName, for: id) } }
                         .disabled(ConnectionList.cleanGroup(newGroupName) == nil)
                     Button("Cancel", role: .cancel) {}
                 }
             Color.clear
-                .alert("Rename Group", isPresented: Binding(get: { renameGroupTarget != nil }, set: { if !$0 { renameGroupTarget = nil } })) {
+                .foldSafeAlert("Rename Group", isPresented: Binding(get: { renameGroupTarget != nil }, set: { if !$0 { renameGroupTarget = nil } })) {
                     TextField("Name", text: $renameGroupText)
                     Button("Rename") { if let old = renameGroupTarget { renameGroup(old, to: renameGroupText) } }
                         .disabled(ConnectionList.cleanGroup(renameGroupText) == nil)
                     Button("Cancel", role: .cancel) {}
                 }
             Color.clear
-                .alert("Update DuoDeck Host", isPresented: Binding(get: { updateNotice != nil }, set: { if !$0 { updateNotice = nil } })) {
+                .foldSafeAlert("Update DuoDeck Host", isPresented: Binding(get: { updateNotice != nil }, set: { if !$0 { updateNotice = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(updateNotice ?? "")
@@ -1373,7 +1380,7 @@ struct ConnectScreen: View {
                           edit: { selection = []; editMode = .active }, done: { editMode = .inactive },
                           forgetCount: selection.count, forget: { forgetSelected = true }))
         .environment(\.editMode, $editMode)
-        .confirmationDialog(selection.count == 1 ? "Forget \(name(of: selection.first))?" : "Forget \(selection.count) Macs?",
+        .foldSafeConfirmationDialog(selection.count == 1 ? "Forget \(name(of: selection.first))?" : "Forget \(selection.count) Macs?",
                             isPresented: $forgetSelected, titleVisibility: .visible) {
             Button(selection.count == 1 ? "Forget \(name(of: selection.first))" : "Forget \(selection.count) Macs", role: .destructive) {
                 for id in selection { client.forget(id) }
@@ -1391,44 +1398,44 @@ struct ConnectScreen: View {
     /// above the gutter and its buttons below (layouts.md rule 8).
     private func uprightList(foldY: CGFloat) -> some View {
         let entries = savedEntries
-        return GeometryReader { inner in
-            let top = inner.frame(in: .named(Self.space)).minY
-            let above = max(0, foldY - Self.gutter / 2 - top)
-            VStack(spacing: 0) {
-                List(selection: editing ? $selection : .constant([])) {
-                    callouts
-                    savedSections(entries)
-                    if entries.isEmpty, !editing { emptyState(actions: false, text: true) }
-                }
-                .listStyle(.insetGrouped)
-                .frame(height: above)
-                Color.clear.frame(height: Self.gutter)
-                List {
-                    if let last = entries.first, !editing {
-                        Section {
-                            Button { tap(last.mac) } label: {
-                                Text("Connect to \(last.name)").frame(maxWidth: .infinity)
-                            }
-                            .systemGlass(prominent: true)
-                            .controlSize(.large)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets())
-                        }
+        // One column at full height (layouts.md rule 3): saved Macs, then below the gutter Connect to
+        // the last Mac and Nearby; the FoldSpacer keeps every row off the gutter at rest.
+        return List(selection: editing ? $selection : .constant([])) {
+            callouts
+            savedSections(entries)
+            if entries.isEmpty, !editing { emptyState(actions: false, text: true) }
+            if let last = entries.first, !editing {
+                Section {
+                    foldSpacerRow(before: "connect")
+                    Button { tap(last.mac) } label: {
+                        Text("Connect to \(last.name)").frame(maxWidth: .infinity)
                     }
-                    if entries.isEmpty, !editing { emptyState(actions: true, text: false) }
-                    if !editing { nearbySection }
+                    .systemGlass(prominent: true)
+                    .controlSize(.large)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .foldMeasured("connect", onFold: true, report: reportFoldRow)
                 }
-                .listStyle(.insetGrouped)
             }
-            .background(Color(.systemGroupedBackground))
+            if entries.isEmpty, !editing { emptyState(actions: true, text: false) }
+            if !editing { nearbySection }
         }
+        .listStyle(.insetGrouped)
+        .environment(\.defaultMinListRowHeight, 0)
+        .modifier(FoldScrollReader(offset: $foldScroll))
+        .background(Color(.systemGroupedBackground))
+        .onChange(of: foldY, initial: true) { _, now in
+            self.foldY = now
+            placeFoldSpacer()
+        }
+        .onDisappear { self.foldY = nil; foldSpacer = nil }
         .refreshable { await refresh() }
         .modifier(MacsBar(large: true, editing: editing, hasMacs: !entries.isEmpty,
                           settings: { panel = .settings }, add: { openAdd(home: nil) },
                           edit: { selection = []; editMode = .active }, done: { editMode = .inactive },
                           forgetCount: selection.count, forget: { forgetSelected = true }))
         .environment(\.editMode, $editMode)
-        .confirmationDialog("Forget \(selection.count) Macs?", isPresented: $forgetSelected, titleVisibility: .visible) {
+        .foldSafeConfirmationDialog("Forget \(selection.count) Macs?", isPresented: $forgetSelected, titleVisibility: .visible) {
             Button("Forget \(selection.count) Macs", role: .destructive) {
                 for id in selection { client.forget(id) }
                 selection = []
@@ -1438,6 +1445,58 @@ struct ConnectScreen: View {
         } message: {
             Text("You will need a new code from the Mac to connect again.")
         }
+    }
+
+    /// The FoldSpacer row (layouts.md rule 3): gutter-high or more, clear, before the row it keeps off
+    /// the fold; nothing else.
+    @ViewBuilder private func foldSpacerRow(before key: String) -> some View {
+        if let spacer = foldSpacer, spacer.before == key, foldY != nil {
+            Color.clear
+                .frame(height: spacer.height)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .accessibilityHidden(true)
+                .selectionDisabled()
+        }
+    }
+
+    /// A row's frame now, in the screen's space: kept as its place at rest (scrolled to the top and
+    /// without the spacer), so the spacer never moves the row it was placed for.
+    private func reportFoldRow(_ key: String, _ frame: CGRect) {
+        var top = frame.minY + foldScroll
+        if let spacer = foldSpacer, isAfterSpacer(key, spacer.before) { top -= spacer.height }
+        let rest = top...(top + frame.height)
+        if foldRows[key] != rest {
+            foldRows[key] = rest
+            placeFoldSpacer()
+        }
+    }
+
+    /// Whether `key` comes at or after `spacerKey` in the list's order.
+    private func isAfterSpacer(_ key: String, _ spacerKey: String) -> Bool {
+        let order = foldOrder
+        guard let a = order.firstIndex(of: key), let b = order.firstIndex(of: spacerKey) else { return false }
+        return a >= b
+    }
+
+    /// The measured rows in the list's order: the saved Macs, then Connect.
+    private var foldOrder: [String] { savedEntries.map(\.id) + ["connect"] }
+
+    /// The first row that would rest on the gutter gets the spacer before it; Connect to the last Mac
+    /// always starts below the gutter.
+    private func placeFoldSpacer() {
+        guard let foldY else { foldSpacer = nil; return }
+        let top = foldY - Self.gutter / 2, bottom = foldY + Self.gutter / 2
+        for key in foldOrder {
+            guard let rest = foldRows[key] else { continue }
+            if (rest.upperBound > top && rest.lowerBound < bottom) || (key == "connect" && rest.lowerBound < bottom) {
+                let height = (bottom - rest.lowerBound + 2).rounded(.up)
+                if foldSpacer?.before != key || foldSpacer?.height != height { foldSpacer = (key, height) }
+                return
+            }
+        }
+        if foldSpacer != nil { foldSpacer = nil }
     }
 
     private func name(of id: String?) -> String {
@@ -1495,7 +1554,7 @@ struct ConnectScreen: View {
                 }
             }
             .textCase(nil)
-            .confirmationDialog("Remove “\(title)”?", isPresented: Binding(get: { removeGroupTarget == title },
+            .foldSafeConfirmationDialog("Remove “\(title)”?", isPresented: Binding(get: { removeGroupTarget == title },
                                                                          set: { if !$0 { removeGroupTarget = nil } }),
                                 titleVisibility: .visible) {
                 Button("Remove Group", role: .destructive) {
@@ -1508,7 +1567,12 @@ struct ConnectScreen: View {
         }
     }
 
-    private func savedRow(_ entry: Entry) -> some View {
+    @ViewBuilder private func savedRow(_ entry: Entry) -> some View {
+        foldSpacerRow(before: entry.id)
+        savedRowItself(entry).foldMeasured(entry.id, onFold: foldY != nil, report: reportFoldRow)
+    }
+
+    private func savedRowItself(_ entry: Entry) -> some View {
         let shown = MacRow.Word(entry.mac)
         return MacRow(name: entry.name, desktop: MacRow.isDesktop(entry.mac.name), word: shown) { tap(entry.mac) }
             .tag(entry.id)
@@ -1517,7 +1581,7 @@ struct ConnectScreen: View {
                 Button("Forget", systemImage: "trash", role: .destructive) { forgetTarget = entry.id }
             }
             // Anchored to its row: a popover from the row on iPad and in the row's pane on the Duo (C13).
-            .confirmationDialog("Forget \(entry.name)?", isPresented: Binding(get: { forgetTarget == entry.id },
+            .foldSafeConfirmationDialog("Forget \(entry.name)?", isPresented: Binding(get: { forgetTarget == entry.id },
                                                                             set: { if !$0 { forgetTarget = nil } }),
                                 titleVisibility: .visible) {
                 Button("Forget \(entry.name)", role: .destructive) { client.forget(entry.id) }
@@ -1850,6 +1914,33 @@ extension View {
             if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
         } else {
             if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+        }
+    }
+}
+
+
+// MARK: - The fold on the upright Duo
+
+private extension View {
+    /// Reports a list row's frame in the Macs screen's space while the upright Duo's list is shown.
+    func foldMeasured(_ key: String, onFold: Bool, report: @escaping (String, CGRect) -> Void) -> some View {
+        onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("macs")) }) { frame in
+            if onFold { report(key, frame) }
+        }
+    }
+}
+
+/// How far the upright list is scrolled from its top (iOS 18; the Duo's posture needs iOS 27.1).
+private struct FoldScrollReader: ViewModifier {
+    @Binding var offset: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) { _, now in
+                offset = now
+            }
+        } else {
+            content
         }
     }
 }
