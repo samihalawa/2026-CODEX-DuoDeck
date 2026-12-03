@@ -9,11 +9,13 @@ enum DuoDeckLinks {
     /// Where the free DuoDeck Host is downloaded (the connect screen's footer).
     static let download = URL(string: "https://duodeck.megawebs.com/#downloads")!
     /// Help, and how to reach the developer, which guideline 1.5 wants inside the app as well as
-    /// behind App Store Connect's Support URL (the connect screen's footer).
-    static let support = URL(string: "https://github.com/samihalawa/2026-CODEX-DuoDeck/issues")!
+    /// behind App Store Connect's Support URL (Settings › Help › Contact Support, in the in-app browser).
+    static let support = site.appending(path: "support")
     /// The privacy policy, which guideline 5.1.1(i) wants linked inside the app as well as in
     /// App Store Connect (the connect screen's footer).
     static let privacy = site.appending(path: "privacy")
+    /// The terms (Settings › Help › Terms).
+    static let terms = site.appending(path: "terms")
 
     /// DuoDeck's App Store page, https://apps.apple.com/app/id‹Apple ID›: the link under a Mac's update
     /// notice (a goodbye "update"). The Apple ID is the App Store Connect record's; the page

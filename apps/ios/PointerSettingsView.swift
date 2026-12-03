@@ -1,0 +1,120 @@
+import SwiftUI
+import UIKit
+
+// The three control pages of Settings: Pointer & Gestures (`settings/pointer`), Keyboard
+// (`settings/keyboard`) and Layout (`settings/layout`). Each setting has its one home here; Tracking,
+// Show Deck Row, Back Screen and Picture Only have mirrors in the session's menus bound to the same keys.
+
+/// Pointer & Gestures (PointerGesturesScreen). The hold before zoom is fixed at 0.5 s by the app.
+struct PointerGesturesView: View {
+    @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.direct.rawValue
+    @AppStorage(SessionPreferences.pointerSpeed) private var speed = 1.25
+    @AppStorage(StreamClient.reverseScrollKey) private var reverseScroll = false
+    @AppStorage(SessionPreferences.holdToZoom) private var holdToZoom = true
+    @AppStorage(StreamClient.gesturesKey) private var gestures = true
+    @AppStorage(SessionPreferences.haptics) private var haptics = true
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Tracking", selection: $tracking) {
+                    Text("Touch").tag(ScreenTrackingMode.direct.rawValue)
+                    Text("Trackpad").tag(ScreenTrackingMode.trackpad.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            } header: {
+                Text("Tracking")
+            } footer: {
+                Text(tracking == ScreenTrackingMode.trackpad.rawValue
+                     ? "Trackpad: slide anywhere to move the pointer."
+                     : "Touch: tap the picture where you want to click.")
+            }
+            Section("Pointer Speed") {
+                Slider(value: $speed, in: 0.65...2.3) {
+                    Text("Pointer Speed")
+                } minimumValueLabel: {
+                    Image(systemName: "cursorarrow")
+                } maximumValueLabel: {
+                    Image(systemName: "hand.draw")
+                }
+                .accessibilityValue(String(format: "%.2f times", speed))
+            }
+            Section {
+                Toggle("Natural Scrolling", isOn: Binding(get: { !reverseScroll }, set: { reverseScroll = !$0 }))
+                Toggle("Hold to Zoom", isOn: $holdToZoom)
+                Toggle("Three-Finger Gestures", isOn: $gestures)
+                Toggle("Haptics", isOn: $haptics)
+            } header: {
+                Text("Gestures")
+            } footer: {
+                Text("Every gesture is listed in Help, under Gestures.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Pointer & Gestures")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Keyboard (KeyboardSettingsScreen). DuoDeck uses the system keyboard and nothing else.
+struct KeyboardSettingsView: View {
+    @AppStorage(SessionPreferences.keepPictureAboveKeyboard) private var keepAbove = true
+    @AppStorage(SessionPreferences.keyRow) private var keyRow = true
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Keep Picture Above Keyboard", isOn: $keepAbove)
+                Toggle("Key Row", isOn: $keyRow)
+            } footer: {
+                Text("The key row adds esc, tab, ctrl, opt, cmd and shift above the keyboard.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Keyboard")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Layout (LayoutSettingsScreen). The app sizes the bar, the picture and the controls itself.
+struct LayoutSettingsView: View {
+    @AppStorage(SessionPreferences.showDeckRow) private var showDeckRow = true
+    @AppStorage(SessionPreferences.hideBarAutomatically) private var hideBar = SessionPreferences.hideBarAutomaticallyDefault
+    @AppStorage(SessionPreferences.pictureOnly) private var pictureOnly = false
+    @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
+    @Environment(\.duoEnvironment) private var duo
+
+    private var isDuo: Bool { duo.hinge != .unknown }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Show Deck Row", isOn: $showDeckRow)
+                Toggle("Hide Bar Automatically", isOn: $hideBar)
+                if !isDuo {
+                    Toggle("Picture Only", isOn: $pictureOnly)
+                }
+            } footer: {
+                Text(isDuo ? "The bar hides only where it sits above the picture."
+                     : "Picture Only hides the controls in portrait so the picture fills the screen.")
+            }
+            if isDuo {
+                Section {
+                    Picker("Back Screen", selection: Binding(get: { BackScreenMode.stored(backScreen) },
+                                                              set: { backScreen = $0.rawValue })) {
+                        ForEach(BackScreenMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                } header: {
+                    Text("iPhone Duo")
+                } footer: {
+                    Text("What the outer screen shows while the Duo is open.")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Layout")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

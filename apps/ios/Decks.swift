@@ -263,8 +263,11 @@ enum SessionPreferences {
     static let keepPictureAboveKeyboard = "DuoDeck.keyboardLift"
     /// Pointer & Gestures › Pointer Speed.
     static let pointerSpeed = "DuoDeck.pointerSensitivity"
-    /// Pointer & Gestures › Haptic Feedback.
+    /// Pointer & Gestures › Haptics.
     static let haptics = "DuoDeck.haptics"
+    /// Hide Bar Automatically while never set: on for iPhone (it acts only where the bar sits above
+    /// the picture, so on a phone only in landscape), off for iPad.
+    static var hideBarAutomaticallyDefault: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 }
 
 // MARK: - Settings routes
