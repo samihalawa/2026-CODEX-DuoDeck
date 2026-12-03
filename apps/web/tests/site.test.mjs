@@ -44,18 +44,23 @@ test("homepage has distinct brand and real claims",async()=>{
   const body=await r.text();
   assert.match(body,/<title>DuoDeck/);
   assert.match(body,/Control your Mac from your iPhone or iPad/);
+  assert.match(body,/>Download for Mac</);
+  assert.match(body,/>Get the iPhone and iPad App</);
+  assert.match(body,/https:\/\/apps\.apple\.com\/app\/id6816359860/);
   assert.match(body,/Get DuoDeck on both devices/);
-  assert.match(body,/not a system-wide trackpad/i);
+  assert.match(body,/Reach the Mac you paired from another network, through your VPN\./);
   assert.match(body,/href="\/styles\.css\?v=web-cache-test"/);
   assert.match(body,/src="\/app\.js\?v=web-cache-test"/);
   assert.match(body,/application\/ld\+json/);
   assert.match(body,/og-image\.png/);
-  assert.match(body,/Floating Keyboard/);
   assert.equal(r.headers.get("cache-control"),"no-cache");
   assert.equal(body.includes("__ASSET_VERSION__"),false);
-  assert.match(body,/github\.com\/samihalawa\/2026-CODEX-DuoDeck/);
-  assert.match(body,/auth\.megawebs\.com\/assets\/auth-client\.js/);
-  assert.match(body,/<megawebs-auth-bar app="duodeck"/);
+  assert.match(body,/releases\/latest\/download\/DuoDeck-Host-macOS\.dmg/);
+  assert.match(body,/auth\.megawebs\.com\/authorize\?app=duodeck/);
+  assert.match(body,/<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)">/);
+  assert.match(body,/<meta name="theme-color" content="#000000" media="\(prefers-color-scheme: dark\)">/);
+  for (const banned of [/Floating Keyboard/i,/\bPro\b/,/themeToggle/,/id="plans"/,/SwiftUI/,/466.678/,/40 pt/,/120Hz/i,/Remote Access/i,/Speed</,/Reset preview/i])
+    assert.doesNotMatch(body,banned);
 });
 test("real published icon and og image are available",async()=>{
   for (const asset of ["/icon.png", "/og-image.png"]) {
@@ -69,15 +74,32 @@ test("real published icon and og image are available",async()=>{
 test("web controls are real runnable JavaScript",async()=>{
   const r=await fetch(origin+"/app.js");assert.equal(r.status,200);
   const text=await r.text();
-  assert.match(text,/pointermove/);
-  assert.match(text,/aria-pressed/);
-  assert.match(text,/sceneSelector\.addEventListener/);
+  assert.match(text,/aria-checked/);
+  assert.match(text,/deviceSelector\.addEventListener/);
+  assert.match(text,/aria-expanded/);
 });
-test("visual stylesheet includes mobile and reduced-motion behavior",async()=>{
+test("stylesheet uses the design tokens, its breakpoints and no stray effects",async()=>{
   const r=await fetch(origin+"/styles.css");assert.equal(r.status,200);
   const css=await r.text();
-  assert.match(css,/@media\(max-width:560px\)/);
-  assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
+  for (const bp of ["640px","900px","1024px"]) assert.match(css,new RegExp("@media \\(min-width: "+bp+"\\)"));
+  assert.match(css,/--layout-web-max: 1200px/);
+  assert.match(css,/@media \(prefers-color-scheme: dark\)/);
+  assert.match(css,/@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css,/--ng-separator-opaque/);
+  assert.doesNotMatch(css,/box-shadow/);
+  assert.doesNotMatch(css,/transform/);
+  assert.doesNotMatch(css,/data-theme/);
+  const blurRules=css.match(/[^{}]+\{[^}]*backdrop-filter:\s*blur[^}]*\}/g)||[];
+  assert.ok(blurRules.length>0);
+  for (const rule of blurRules) assert.match(rule.split("{")[0],/\.menu|\.consent-banner/);
+});
+test("not found page uses the site stylesheet",async()=>{
+  const r=await fetch(origin+"/no-such-page");
+  assert.equal(r.status,404);
+  const body=await r.text();
+  assert.match(body,/href="\/styles\.css\?v=web-cache-test"/);
+  assert.match(body,/class="site-header"/);
+  assert.doesNotMatch(body,/style="/);
 });
 test("privacy, terms and support are readable, accurate and linked",async()=>{
   for(const path of ["/privacy","/terms","/support"]){

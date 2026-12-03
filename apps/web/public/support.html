@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Support · DuoDeck</title>
-  <meta name="description" content="Get help setting up DuoDeck Host on Mac, pairing your iPhone or iPad, allowing Local Network and macOS firewall access, using Floating Keyboard and iPhone Duo Back Screen.">
-  <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Set up DuoDeck Host on your Mac, pair your iPhone or iPad, and get help.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://duodeck.megawebs.com/support">
   <link rel="alternate" hreflang="en" href="https://duodeck.megawebs.com/support">
   <link rel="alternate" hreflang="x-default" href="https://duodeck.megawebs.com/support">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DuoDeck">
   <meta property="og:title" content="Support · DuoDeck">
-  <meta property="og:description" content="Setup guide, macOS permissions, local network pairing, Floating Keyboard, and iPhone Duo Back Screen support.">
+  <meta property="og:description" content="Set up DuoDeck Host on your Mac, pair your iPhone or iPad, and get help.">
   <meta property="og:url" content="https://duodeck.megawebs.com/support">
   <meta property="og:image" content="https://duodeck.megawebs.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Support · DuoDeck">
-  <meta name="twitter:description" content="Setup guide, macOS permissions, local network pairing, and direct support for DuoDeck.">
+  <meta name="twitter:description" content="Set up DuoDeck Host on your Mac, pair your iPhone or iPad, and get help.">
   <meta name="twitter:image" content="https://duodeck.megawebs.com/og-image.png">
   <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__">
   <link rel="icon" href="/favicon.png?v=__ASSET_VERSION__" type="image/png">
@@ -29,84 +29,83 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+
   <header class="site-header">
-    <div class="wrap navigation">
-      <a class="brand" href="/">
-        <img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="30" height="30">
-        DuoDeck
-      </a>
-      <nav class="nav-links" aria-label="Primary">
+    <div class="wrap head">
+      <a class="brand" href="/"><img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="28" height="28">DuoDeck</a>
+      <nav class="head-links" aria-label="Primary">
         <a href="/#features">Features</a>
         <a href="/#preview">Preview</a>
-        <a href="/#downloads">Downloads</a>
+        <a href="/#download">Download</a>
         <a href="/support" aria-current="page">Support</a>
       </nav>
-      <div class="nav-actions">
-        <a class="btn btn-primary btn-sm" href="/#downloads">Get DuoDeck</a>
+      <div class="head-right">
+        <a class="btn head-wide" data-signin href="https://auth.megawebs.com/authorize?app=duodeck&amp;redirect_uri=https%3A%2F%2Fduodeck.megawebs.com%2F">Sign In</a>
+        <a class="btn btn-prominent" href="/#download">Download</a>
+        <button type="button" class="btn btn-icon menu-button" aria-label="Menu" aria-expanded="false" aria-controls="siteMenu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+        <div class="menu" id="siteMenu" hidden>
+          <a href="/#features">Features</a>
+          <a href="/#preview">Preview</a>
+          <a href="/#download">Download</a>
+          <a href="/support">Support</a>
+          <hr>
+          <a data-signin href="https://auth.megawebs.com/authorize?app=duodeck&amp;redirect_uri=https%3A%2F%2Fduodeck.megawebs.com%2F">Sign In</a>
+        </div>
       </div>
     </div>
   </header>
 
-  <main class="wrap legal" id="main">
-    <p class="eyebrow">DuoDeck Support</p>
-    <h1>Setup, pairing &amp; troubleshooting</h1>
-    <p>DuoDeck connects your iPhone, iPad, or iPhone Duo directly to DuoDeck Host running on your Mac. Free local control requires no account or subscription.</p>
+  <main class="wrap text-page" id="main">
+    <h1>Support</h1>
+    <p>Write to <a href="mailto:support@megawebs.com?subject=DuoDeck">support@megawebs.com</a>. We answer within two working days.</p>
 
-    <div class="legal-card">
-      <h2>1. Mac permissions required</h2>
-      <p>Open <strong>DuoDeck Host</strong> from your Mac Dock and grant both permissions when prompted:</p>
-      <ul>
-        <li><strong>Screen Recording</strong> (<span class="code-inline">System Settings &rsaquo; Privacy &amp; Security &rsaquo; Screen &amp; System Audio Recording</span>): lets DuoDeck stream a chosen Mac window or desktop. Reopen DuoDeck Host if macOS asks to apply the permission.</li>
-        <li><strong>Accessibility</strong> (<span class="code-inline">System Settings &rsaquo; Privacy &amp; Security &rsaquo; Accessibility</span>): lets DuoDeck deliver pointer movement, clicks, scrolling, keyboard typing, and shortcuts.</li>
-      </ul>
+    <h2>Set up</h2>
+    <ul>
+      <li>Install DuoDeck Host on your Mac and DuoDeck on your iPhone or iPad.</li>
+      <li>Open DuoDeck Host and allow <strong>Screen Recording</strong> and <strong>Accessibility</strong> when macOS asks. You find both in System Settings › Privacy &amp; Security.</li>
+      <li>On your iPhone or iPad, allow <strong>Local Network</strong> when DuoDeck asks.</li>
+      <li>In DuoDeck, tap <strong>Add Mac</strong>, then scan the code DuoDeck Host shows (Pair iPhone or iPad…), or enter it by hand.</li>
+      <li>If the macOS firewall blocks incoming connections, allow DuoDeck Host in System Settings › Network › Firewall.</li>
+    </ul>
+
+    <h2>Questions</h2>
+    <div class="questions">
+      <details>
+        <summary>What do I need?</summary>
+        <p>A Mac with macOS 14 or later running DuoDeck Host, and DuoDeck on your iPhone or iPad. Both are free.</p>
+      </details>
+      <details>
+        <summary>Why does DuoDeck Host ask for permissions?</summary>
+        <p>macOS asks you to allow Screen Recording so DuoDeck Host can show your screen, and Accessibility so your taps and keys reach the Mac.</p>
+      </details>
+      <details>
+        <summary>Can I reach my Mac away from home?</summary>
+        <p>Yes. Turn on Away from Home in DuoDeck Host, then reach the Mac you paired from another network through your VPN or a forwarded port.</p>
+      </details>
+      <details>
+        <summary>My Mac does not appear. What now?</summary>
+        <p>Check that DuoDeck Host is running and both devices are on the same Wi-Fi, or turn on Direct Connection in DuoDeck.</p>
+      </details>
     </div>
 
-    <div class="legal-card">
-      <h2>2. Pairing &amp; Local Network discovery</h2>
-      <p>Keep both devices on the same Wi-Fi network (or connect over USB) and keep your Mac awake:</p>
-      <ul>
-        <li>On iPhone or iPad, allow <strong>Local Network</strong> access (<span class="code-inline">Settings &rsaquo; Privacy &amp; Security &rsaquo; Local Network &rsaquo; DuoDeck</span>).</li>
-        <li>Open <strong>Macs &rsaquo; Add Mac</strong>, then scan the pairing QR code from the Mac menu bar (<em>Pair iPhone or iPad&hellip;</em>) or choose <strong>Enter code</strong> to type the Mac address and 12-digit pairing code manually without camera access.</li>
-        <li>If macOS Application Firewall blocks incoming connections, allow DuoDeck Host in <span class="code-inline">System Settings &rsaquo; Network &rsaquo; Firewall</span>.</li>
-      </ul>
-    </div>
-
-    <div class="legal-card">
-      <h2>3. Floating Keyboard &amp; iPhone Duo Back Screen</h2>
-      <ul>
-        <li><strong>Floating Keyboard</strong>: open <span class="code-inline">View &rsaquo; Keyboard &rsaquo; Floating (drag anywhere)</span> to drag a translucent Mac keyboard anywhere on screen, resize from the bottom-right handle, and switch <span class="code-inline">ABC</span> / <span class="code-inline">123</span> / <span class="code-inline">#+=</span> layers with Esc, Tab, Control, Option, Command, Shift, and arrow keys.</li>
-        <li><strong>iPhone Duo Back Screen</strong>: while DuoDeck is active on the inner display, enable <strong>Back screen</strong> to show <em>Mirror Mac</em>, <em>Mirror &middot; Fill Screen</em>, <em>Trackpad</em>, or <em>Zoom</em> on the outer cover screen. Note that iOS reserves the outer display exclusively while DuoDeck is the foreground app; switching to another app yields the outer display.</li>
-      </ul>
-    </div>
-
-    <div class="legal-card">
-      <h2>4. Direct support &amp; bug reports</h2>
-      <p>Need help with pairing, macOS permissions, or device support?</p>
-      <ul>
-        <li>Email support: <a href="mailto:support@megawebs.com?subject=DuoDeck%20Support">support@megawebs.com</a></li>
-        <li>GitHub bug reports &amp; feature requests: <a href="https://github.com/samihalawa/2026-CODEX-DuoDeck/issues">github.com/samihalawa/2026-CODEX-DuoDeck/issues</a></li>
-      </ul>
-    </div>
+    <h2>Report a problem</h2>
+    <p>Email <a href="mailto:support@megawebs.com?subject=DuoDeck">support@megawebs.com</a> or open an issue on <a href="https://github.com/samihalawa/2026-CODEX-DuoDeck/issues">GitHub</a>. Attaching DuoDeck Host’s log file helps.</p>
   </main>
 
   <footer class="footer">
-    <div class="wrap footer-main">
-      <p>© 2026 Agents AI Ltd. · <a href="mailto:support@megawebs.com">support@megawebs.com</a></p>
-      <nav aria-label="Footer">
-        <a href="/">Home</a>
-        <a href="/support">Support</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms">Terms</a>
-        <button type="button" class="link-btn" id="manageConsent">Privacy preferences</button>
-      </nav>
+    <div class="wrap">
+      <span>© 2026 Agents AI Ltd.</span>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
     </div>
   </footer>
 
-  <aside class="consent-banner" id="consentBanner" hidden role="dialog" aria-label="Analytics consent">
-    <p>We use privacy-first, cookieless-friendly analytics on <span class="code-inline">posthog.megawebs.com</span> only with your permission to improve the DuoDeck website.</p>
-    <div class="consent-actions">
-      <button type="button" class="btn btn-primary btn-sm" id="consentAccept">Accept analytics</button>
-      <button type="button" class="btn btn-sm" id="consentDecline">Essential only</button>
+  <aside class="consent-banner" id="consentBanner" hidden role="region" aria-label="Analytics choice">
+    <p>DuoDeck measures visits to this site only if you accept.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="consentDecline">Decline</button>
+      <button type="button" class="btn btn-prominent" id="consentAccept">Accept</button>
     </div>
   </aside>
 </body>

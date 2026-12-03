@@ -20,7 +20,17 @@ const route = Object.freeze({
   "/terms": "/terms.html",
   "/support": "/support.html",
 });
-const errorPage = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found · DuoDeck</title><body style="background:#ffffff;color:#0b0d12;font:16px system-ui;margin:12vh auto;max-width:640px;padding:1.5em"><h1>That page could not be found.</h1><p>Return to <a style="color:#6d28d9" href="/">DuoDeck</a> or visit <a style="color:#6d28d9" href="/support">Support</a>.</p></body></html>';
+// The 404 page shares the site's stylesheet, header and footer (built from index.html at start).
+const errorPage = await (async () => {
+  try {
+    const home = (await readFile(join(root, "index.html"), "utf8")).replaceAll("__ASSET_VERSION__", assetVersion);
+    const header = home.slice(home.indexOf('  <header class="site-header">'), home.indexOf("  </header>") + "  </header>".length);
+    const footer = home.slice(home.indexOf('  <footer class="footer">'), home.indexOf("  </footer>") + "  </footer>".length);
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found · DuoDeck</title><meta name="robots" content="noindex"><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="/styles.css?v=' + assetVersion + '"><link rel="icon" href="/favicon.png?v=' + assetVersion + '" type="image/png"><script src="/app.js?v=' + assetVersion + '" defer></script></head><body>\n' + header + '\n  <main class="wrap not-found" id="main"><h1>That page could not be found.</h1><p>Go to the <a href="/">DuoDeck home page</a> or <a href="/support">Support</a>.</p></main>\n' + footer + '\n</body></html>';
+  } catch {
+    return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not found · DuoDeck</title><link rel="stylesheet" href="/styles.css"><main class="wrap not-found"><h1>That page could not be found.</h1><p><a href="/">DuoDeck</a></p></main></html>';
+  }
+})();
 function security(res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");

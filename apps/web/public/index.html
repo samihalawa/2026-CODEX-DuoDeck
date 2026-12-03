@@ -3,24 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DuoDeck · Control your Mac from your iPhone, iPad or iPhone Duo</title>
-  <meta name="description" content="Mirror a single Mac window or desktop to your iPhone, iPad, or iPhone Duo. Free local control with Floating Keyboard, Back Screen Mirror, and custom Control Decks — no account required.">
-  <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
+  <title>DuoDeck · Control your Mac from your iPhone or iPad</title>
+  <meta name="description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts. Free.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://duodeck.megawebs.com/">
   <link rel="alternate" hreflang="en" href="https://duodeck.megawebs.com/">
   <link rel="alternate" hreflang="x-default" href="https://duodeck.megawebs.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DuoDeck">
-  <meta property="og:title" content="DuoDeck · Control your Mac from your iPhone, iPad or iPhone Duo">
-  <meta property="og:description" content="See a Mac window or desktop on your iPhone, iPad, or iPhone Duo. Free local control with Floating Keyboard and Back Screen Mirror.">
+  <meta property="og:title" content="DuoDeck · Control your Mac from your iPhone or iPad">
+  <meta property="og:description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.">
   <meta property="og:url" content="https://duodeck.megawebs.com/">
   <meta property="og:image" content="https://duodeck.megawebs.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="DuoDeck · Control your Mac from your iPhone, iPad or iPhone Duo">
-  <meta name="twitter:description" content="Free local Mac remote control with single-window streaming, Floating Keyboard, and iPhone Duo Back Screen mirror.">
+  <meta name="twitter:title" content="DuoDeck · Control your Mac from your iPhone or iPad">
+  <meta name="twitter:description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.">
   <meta name="twitter:image" content="https://duodeck.megawebs.com/og-image.png">
   <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__">
   <link rel="icon" href="/favicon.png?v=__ASSET_VERSION__" type="image/png">
@@ -36,6 +36,7 @@
         "applicationCategory": "UtilitiesApplication",
         "url": "https://duodeck.megawebs.com/",
         "downloadUrl": "https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg",
+        "installUrl": "https://apps.apple.com/app/id6816359860",
         "license": "https://github.com/samihalawa/2026-CODEX-DuoDeck/blob/main/LICENSE",
         "publisher": {
           "@type": "Organization",
@@ -48,34 +49,30 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Mirror a single Mac window or desktop to your iPhone, iPad, or iPhone Duo with free local control, draggable Floating Keyboard, Back Screen mirror, and custom Control Decks."
+        "description": "See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts."
       },
       {
         "@type": "FAQPage",
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Does DuoDeck require a cloud account or paid subscription?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Direct local pairing between your Mac and iPhone, iPad, or iPhone Duo is free and works without any DuoDeck account."
-            }
+            "name": "What do I need?",
+            "acceptedAnswer": { "@type": "Answer", "text": "A Mac with macOS 14 or later running DuoDeck Host, and DuoDeck on your iPhone or iPad. Both are free." }
           },
           {
             "@type": "Question",
-            "name": "Does DuoDeck act as a mouse cursor inside other iPhone apps?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. DuoDeck controls your paired Mac; it is not a system-wide trackpad for other iPhone or iPad apps."
-            }
+            "name": "Why does DuoDeck Host ask for permissions?",
+            "acceptedAnswer": { "@type": "Answer", "text": "macOS asks you to allow Screen Recording so DuoDeck Host can show your screen, and Accessibility so your taps and keys reach the Mac." }
           },
           {
             "@type": "Question",
-            "name": "How does iPhone Duo Back screen work?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "While DuoDeck is the active app on the inner display, you can show the Mac stream on the outer display in Mirror Mac, Mirror · Fill Screen, Trackpad, or Zoom mode."
-            }
+            "name": "Can I reach my Mac away from home?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. Turn on Away from Home in DuoDeck Host, then reach the Mac you paired from another network through your VPN or a forwarded port." }
+          },
+          {
+            "@type": "Question",
+            "name": "My Mac does not appear. What now?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Check that DuoDeck Host is running and both devices are on the same Wi-Fi, or turn on Direct Connection in DuoDeck." }
           }
         ]
       }
@@ -83,367 +80,158 @@
   }
   </script>
   <script src="/app.js?v=__ASSET_VERSION__" defer></script>
-  <script type="module" src="https://auth.megawebs.com/assets/auth-client.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="site-header">
-    <div class="wrap navigation">
-      <a class="brand" href="/">
-        <img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="30" height="30">
-        DuoDeck
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#features">Features</a>
-        <a href="#preview">Preview</a>
-        <a href="#iphone-duo">iPhone Duo</a>
-        <a href="#downloads">Downloads</a>
+    <div class="wrap head">
+      <a class="brand" href="/"><img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="28" height="28">DuoDeck</a>
+      <nav class="head-links" aria-label="Primary">
+        <a href="/#features">Features</a>
+        <a href="/#preview">Preview</a>
+        <a href="/#download">Download</a>
         <a href="/support">Support</a>
       </nav>
-      <div class="nav-actions">
-        <megawebs-auth-bar app="duodeck" login-label="Sign in with Megawebs"></megawebs-auth-bar>
-        <button type="button" class="btn btn-sm" id="themeToggle" aria-label="Toggle color theme">Theme</button>
-        <a class="btn btn-primary btn-sm" href="#downloads">Download Host</a>
+      <div class="head-right">
+        <a class="btn head-wide" data-signin href="https://auth.megawebs.com/authorize?app=duodeck&amp;redirect_uri=https%3A%2F%2Fduodeck.megawebs.com%2F">Sign In</a>
+        <a class="btn btn-prominent" href="/#download">Download</a>
+        <button type="button" class="btn btn-icon menu-button" aria-label="Menu" aria-expanded="false" aria-controls="siteMenu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+        <div class="menu" id="siteMenu" hidden>
+          <a href="/#features">Features</a>
+          <a href="/#preview">Preview</a>
+          <a href="/#download">Download</a>
+          <a href="/support">Support</a>
+          <hr>
+          <a data-signin href="https://auth.megawebs.com/authorize?app=duodeck&amp;redirect_uri=https%3A%2F%2Fduodeck.megawebs.com%2F">Sign In</a>
+        </div>
       </div>
     </div>
   </header>
 
   <main id="main">
-    <section class="hero wrap">
-      <span class="eyebrow-pill"><span class="dot-live" aria-hidden="true"></span> Free local mode · No DuoDeck account needed</span>
+    <section class="wrap hero">
       <h1>Control your Mac from your iPhone or iPad</h1>
-      <p class="hero-lead">Stream a single Mac window or your full desktop over Wi-Fi or USB. Point with an adaptive trackpad, type with a draggable Floating Keyboard, and mirror onto the iPhone Duo outer screen.</p>
-      <div class="hero-cta">
-        <a class="btn btn-primary" href="#downloads">Get DuoDeck on both devices</a>
-        <a class="btn" href="#preview">Try live preview</a>
-      </div>
-      <div class="trust-row" aria-label="Key facts">
-        <span class="trust-item">Direct local Wi-Fi &amp; USB</span>
-        <span class="trust-item">&middot;</span>
-        <span class="trust-item">Single window or full desktop</span>
-        <span class="trust-item">&middot;</span>
-        <span class="trust-item">macOS 14+ &amp; iOS 17+</span>
-        <span class="trust-item">&middot;</span>
-        <span class="trust-item">Apache 2.0 open source</span>
+      <p>See your Mac’s screen and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.</p>
+      <div class="hero-actions">
+        <a class="btn btn-prominent" data-mac-download href="https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg">Download for Mac</a>
+        <a class="btn" href="https://apps.apple.com/app/id6816359860">Get the iPhone and iPad App</a>
       </div>
     </section>
 
-    <section class="stage-section wrap" id="preview" aria-label="Interactive workspace preview">
-      <div class="glass-panel stage-card">
-        <div class="stage-toolbar">
-          <div class="seg-group" role="group" aria-label="Mac window scene" id="sceneSelector">
-            <button type="button" class="seg-btn" data-scene="notes" aria-pressed="true">Notes</button>
-            <button type="button" class="seg-btn" data-scene="code" aria-pressed="false">Code</button>
-            <button type="button" class="seg-btn" data-scene="browser" aria-pressed="false">Browser</button>
-            <button type="button" class="seg-btn" data-scene="presenting" aria-pressed="false">Presenting</button>
+    <section class="wrap section" id="preview" aria-labelledby="preview-title">
+      <h2 class="visually-hidden" id="preview-title">Preview</h2>
+      <div class="demo">
+        <div class="segmented" role="radiogroup" aria-label="Device" id="deviceSelector">
+          <button type="button" role="radio" aria-checked="false" data-device="iphone">iPhone</button>
+          <button type="button" role="radio" aria-checked="true" data-device="duo">iPhone Duo</button>
+          <button type="button" role="radio" aria-checked="false" data-device="ipad">iPad</button>
+        </div>
+        <div class="device" data-device="duo" id="deviceFrame" role="img" aria-label="Your Mac’s screen on the device, with the trackpad and keys beside it">
+          <div class="stage">
+            <div class="pic"><span class="bar"></span><span class="win"></span><span class="win2"></span><span class="dock"></span></div>
           </div>
-
-          <div class="stage-controls">
-            <div class="seg-group" role="group" aria-label="Workspace layout" id="layoutSelector">
-              <button type="button" class="seg-btn" data-layout="split" aria-pressed="true">Split</button>
-              <button type="button" class="seg-btn" data-layout="trackpad" aria-pressed="false">Trackpad</button>
-              <button type="button" class="seg-btn" data-layout="desktop" aria-pressed="false">Desktop</button>
-            </div>
-
-            <button type="button" class="btn btn-sm" id="floatKbToggle" aria-pressed="false">Floating Keyboard</button>
-            <button type="button" class="btn btn-sm" id="backScreenToggle" aria-pressed="false">Duo Back Screen</button>
-
-            <label class="speed-control" for="pointerSpeed">
-              <span>Speed</span>
-              <input id="pointerSpeed" type="range" min="0.6" max="2.2" step="0.1" value="1.2">
-            </label>
-
-            <button type="button" class="btn btn-sm" id="resetPreview">Reset preview</button>
+          <div class="controls">
+            <div class="pad"></div>
+            <div class="keys"><span>esc</span><span>tab</span><span>⌃</span><span>⌥</span><span>⌘</span></div>
           </div>
         </div>
-
-        <div class="stage-shell">
-          <div class="device-frame is-split" id="deviceFrame">
-            <div class="stream-bar">
-              <div class="stream-title">
-                <span class="badge-live" id="sceneBadge">Window · Notes</span>
-                <span id="hostLabel">MacBook Pro · Local Wi-Fi</span>
-              </div>
-              <div class="seg-group" role="group" aria-label="Shortcut preset" id="presetSelector">
-                <button type="button" class="seg-btn" data-preset="editing" aria-pressed="true">Editing</button>
-                <button type="button" class="seg-btn" data-preset="browsing" aria-pressed="false">Browsing</button>
-                <button type="button" class="seg-btn" data-preset="presenting" aria-pressed="false">Presenting</button>
-                <button type="button" class="seg-btn" data-preset="code" aria-pressed="false">Code</button>
-              </div>
-            </div>
-
-            <div class="mac-canvas" id="macCanvas">
-              <div class="mac-window">
-                <div class="mac-titlebar">
-                  <span class="traffic" aria-hidden="true"><span></span><span></span><span></span></span>
-                  <span id="windowTitle">Notes — Release Checklist.md</span>
-                  <span>60 fps</span>
-                </div>
-                <div class="mac-body">
-                  <h3 id="sceneHeading">Single-window capture keeps everything else private</h3>
-                  <p id="sceneBody">Only the Mac window you pick streams to your phone. Drag across the trackpad below to steer the Mac pointer or open Floating Keyboard to send chords.</p>
-                  <div class="mac-typed" id="macActionLog">Move pointer on trackpad or click a shortcut…</div>
-                </div>
-              </div>
-              <svg class="mac-cursor" id="macCursor" viewBox="0 0 18 22" aria-hidden="true">
-                <path d="M2 2 L2 19 L6.8 14.8 L10.2 21 L12.5 19.7 L9.1 13.5 L15.5 13.5 Z" fill="#ffffff" stroke="#0b0d12" stroke-width="1.5"/>
-              </svg>
-            </div>
-
-            <div class="deck-area">
-              <div class="shortcut-strip" id="shortcutStrip" aria-label="Active shortcut strip"></div>
-              <div class="trackpad-pad" id="trackpadPad" tabindex="0" aria-label="Interactive Mac trackpad surface">
-                Move pointer or click here to steer the Mac cursor
-              </div>
-            </div>
-
-            <div class="floating-kb" id="floatingKb" hidden role="region" aria-label="Floating Keyboard preview">
-              <div class="floating-kb-head">
-                <strong>Floating Keyboard · Translucent</strong>
-                <button type="button" class="kb-key" id="closeFloatKb" aria-label="Hide floating keyboard">Done</button>
-              </div>
-              <div class="kb-row">
-                <button type="button" class="kb-key" data-key="Esc">esc</button>
-                <button type="button" class="kb-key" data-key="Tab">tab</button>
-                <button type="button" class="kb-key" data-key="Ctrl">ctrl</button>
-                <button type="button" class="kb-key" data-key="Opt">opt</button>
-                <button type="button" class="kb-key" data-key="Cmd">cmd</button>
-                <button type="button" class="kb-key" data-key="Shift">shift</button>
-              </div>
-              <div class="kb-row">
-                <button type="button" class="kb-key" data-key="Cmd+Space">Spotlight</button>
-                <button type="button" class="kb-key" data-key="Cmd+C">Copy</button>
-                <button type="button" class="kb-key" data-key="Cmd+V">Paste</button>
-                <button type="button" class="kb-key" data-key="Left">&larr;</button>
-                <button type="button" class="kb-key" data-key="Up">&uarr;</button>
-                <button type="button" class="kb-key" data-key="Right">&rarr;</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="duo-back-preview" id="duoBackPreview" hidden>
-            <div>
-              <strong>iPhone Duo Back Screen · Mirror &middot; Fill Screen</strong>
-              <p class="meta-line">While DuoDeck stays active on the inner display, the outer 466&times;678 cover screen renders your Mac stream framed with edge-sampled soft glow fill — leaving the inner display open for trackpad &amp; controls. Switching away from DuoDeck yields the outer display as required by iOS.</p>
-            </div>
-            <div class="duo-cover-mockup" aria-hidden="true">
-              <div class="duo-cover-screen">
-                <strong>Cover Display</strong><br>
-                Mirror &middot; Fill Screen
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="stage-status">
-          <span id="previewTelemetry">Pointer ready · Split workspace</span>
-          <span>Live simulation in your browser</span>
-        </div>
+        <p class="demo-caption" id="deviceCaption">On an open iPhone Duo, the picture sits on one side and the trackpad on the other.</p>
       </div>
     </section>
 
-    <section class="section wrap" id="features">
-      <div class="section-head">
-        <span class="section-kicker">Built for real Mac workflows</span>
-        <h2>Fast, focused, and honest about where it runs</h2>
-        <p>Every control is built natively in SwiftUI for iPhone, iPad, iPhone Duo, and macOS — with direct local pairing and zero cloud lock-in.</p>
-      </div>
-
-      <div class="ps-bento">
-        <article class="bento-card is-wide">
-          <span class="bento-tag">Always free locally</span>
-          <h3>Free local mode with zero account required</h3>
-          <p>Pair directly over Wi-Fi or USB using a 12-digit pairing code or QR scan. Screen frames, pointer moves, keyboard chords, and optional audio stay on your local network — no cloud relay or login gate.</p>
+    <section class="wrap section" id="features">
+      <h2>What you can do</h2>
+      <div class="grid grid-3">
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="22" height="18" rx="3"/><path d="M3 10h22"/></svg>
+          <h3>One window or the whole desktop</h3>
+          <p>Pick what your Mac shows. Switch windows with a tap.</p>
         </article>
-
-        <article class="bento-card">
-          <span class="bento-tag">Precision input</span>
-          <h3>Adaptive trackpad &amp; touch</h3>
-          <p>Switch between direct Touch and relative invisible-screen Trackpad mode with two-finger scrolling, pinch zoom, and Lock window size.</p>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 13V5.5a2 2 0 0 1 4 0V12l5.2 1.1a2.5 2.5 0 0 1 1.9 2.9L21 22a3 3 0 0 1-3 2.5h-5.3a3 3 0 0 1-2.4-1.2L6.5 18a1.8 1.8 0 0 1 2.7-2.4L11 17"/></svg>
+          <h3>Touch or trackpad</h3>
+          <p>Tap where you want to click, or slide like a trackpad.</p>
         </article>
-
-        <article class="bento-card">
-          <span class="bento-tag">New in 1.1</span>
-          <h3>Draggable Floating Keyboard</h3>
-          <p>Move and resize a translucent Mac keyboard anywhere over the stream — with Esc, Tab, Control, Option, Command, Shift, arrows, symbol layers, and hold-repeat.</p>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V7a3 3 0 1 0-3 3h14a3 3 0 1 0-3-3v14a3 3 0 1 0 3-3H7a3 3 0 1 0 3 3z"/></svg>
+          <h3>Decks of shortcuts</h3>
+          <p>Put the commands you use under your thumb.</p>
         </article>
-
-        <article class="bento-card is-wide" id="iphone-duo">
-          <span class="bento-tag">iPhone Duo ready</span>
-          <h3>Book pose fold-clearing + Back Screen mirror</h3>
-          <p>In landscape Book pose, controls and panels split cleanly around the 40 pt crease so nothing straddles the hinge. On the outer cover display, turn on Back screen for <strong>Mirror Mac</strong>, <strong>Mirror &middot; Fill Screen</strong> with soft glow margins, <strong>Trackpad</strong>, or <strong>Zoom</strong> while DuoDeck is in the foreground.</p>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="23" height="14" rx="3"/><path d="M7 11.5h1M11 11.5h1M15 11.5h1M19.5 11.5h1.5M8 16.5h12"/></svg>
+          <h3>A real keyboard row</h3>
+          <p>esc, tab and the modifier keys, above your keyboard.</p>
         </article>
-
-        <article class="bento-card">
-          <span class="bento-tag">Custom Control Decks</span>
-          <h3>Your own app shortcut grids</h3>
-          <p>Build named decks for Keynote, Xcode, Final Cut, or Safari with any Command, Option, Control, or Shift key combination.</p>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="16" height="20" rx="2.5"/><path d="M10.5 3.5h7v3.5h-7z"/><path d="M10 13h8M10 17h6" stroke-linecap="round"/></svg>
+          <h3>Shared clipboard</h3>
+          <p>Copy on one, paste on the other.</p>
         </article>
-
-        <article class="bento-card">
-          <span class="bento-tag">Universal Mac Host</span>
-          <h3>Native macOS menu bar &amp; Dock app</h3>
-          <p>Signed and notarized for Apple silicon and Intel Macs (macOS 14+). Choose Smooth, Balanced, or Crisp streaming quality and inspect diagnostics anytime.</p>
-        </article>
-
-        <article class="bento-card">
-          <span class="bento-tag">Privacy first</span>
-          <h3>Window-scoped sharing</h3>
-          <p>Share a single app window instead of your whole desktop so notifications and other Mac apps stay off your phone screen.</p>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="14" r="10.5"/><path d="M3.5 14h21M14 3.5c3 3 4.5 6.5 4.5 10.5S17 21.5 14 24.5M14 3.5C11 6.5 9.5 10 9.5 14s1.5 7.5 4.5 10.5"/></svg>
+          <h3>Away from Home</h3>
+          <p>Reach the Mac you paired from another network, through your VPN.</p>
         </article>
       </div>
     </section>
 
-    <section class="section wrap" id="downloads">
-      <div class="section-head">
-        <span class="section-kicker">Install</span>
-        <h2>Get DuoDeck on both devices</h2>
-        <p>Install DuoDeck Host on your Mac and DuoDeck on your iPhone, iPad, or iPhone Duo.</p>
-      </div>
-
-      <div class="download-grid">
-        <article class="download-card">
-          <div>
-            <h3>DuoDeck Host for Mac</h3>
-            <p>Universal macOS 14+ (Apple silicon &amp; Intel). Signed &amp; notarized DMG with menu-bar pairing, Screen Recording &amp; Accessibility setup, and Smooth/Balanced/Crisp streaming.</p>
-          </div>
-          <div>
-            <a class="btn btn-primary" id="macDownloadBtn" href="https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg">Download macOS DMG</a>
-            <p class="meta-line" id="downloadMeta">Checking latest Mac Host release on GitHub…</p>
-          </div>
+    <section class="wrap section" id="download">
+      <h2>Get DuoDeck on both devices</h2>
+      <div class="grid">
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="22" height="15" rx="2.5"/><path d="M10 24h8M14 19v5"/></svg>
+          <h3>DuoDeck Host for Mac</h3>
+          <p>Free. macOS 14 or later.</p>
+          <a class="btn btn-prominent" data-mac-download href="https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg">Download for Mac</a>
+          <p class="card-status" id="downloadStatus" hidden></p>
         </article>
-
-        <article class="download-card">
-          <div>
-            <h3>DuoDeck for iPhone, iPad &amp; iPhone Duo</h3>
-            <p>Native SwiftUI app for iOS 17+. Supports Cover screen (466&times;678), Inner Book pose, Floating Keyboard, Back screen mirror, and Custom Control Decks.</p>
-          </div>
-          <div>
-            <a class="btn" href="https://github.com/samihalawa/2026-CODEX-DuoDeck">View iOS releases &amp; source on GitHub</a>
-            <p class="meta-line">Build from source in Xcode or install via TestFlight / App Store release.</p>
-          </div>
-        </article>
-      </div>
-
-      <div class="scope-note">
-        <strong>Clear scope:</strong> DuoDeck controls your paired Mac; it is <strong>not a system-wide trackpad</strong> for unrelated iPhone or iPad apps, and it never claims the outer iPhone Duo cover screen when another app moves to the foreground.
-      </div>
-    </section>
-
-    <section class="section wrap" id="plans" aria-label="Plans and feature gating">
-      <div class="section-head">
-        <span class="section-kicker">Account &amp; Tiers</span>
-        <h2>Free local mode · Optional DuoDeck Pro</h2>
-        <p>Sign in once with your Megawebs Account — DuoDeck automatically syncs your plan between web, iPhone, and Mac.</p>
-      </div>
-      <div class="mw-tier-grid">
-        <article class="bento-card">
-          <span class="bento-tag">Always free</span>
-          <h3>Free Local Mode</h3>
-          <p>Direct Wi-Fi &amp; USB pairing, Floating Keyboard, Back Screen mirror, and basic shortcuts — no account required.</p>
-          <p class="meta-line" data-mw-auth="signed-in" hidden>Signed in as <strong data-mw-user-email></strong> (<span data-mw-tier-label>Free</span>)</p>
-        </article>
-        <article class="bento-card">
-          <span class="bento-tag" data-mw-tier="free">DuoDeck Pro</span>
-          <span class="bento-tag mw-pro-pill" data-mw-tier="pro" hidden>DuoDeck Pro · Active</span>
-          <h3>Pro Cross-Device Sync</h3>
-          <p>Remote Access, Virtual Display, Audio Streaming, 120Hz ProMotion, and automatic iPhone → Mac account handoff.</p>
-          <div class="mw-feature-badges">
-            <span class="mw-chip" data-mw-feature="remote_access">Remote Access</span>
-            <span class="mw-chip" data-mw-feature="virtual_display">Virtual Display</span>
-            <span class="mw-chip" data-mw-feature="audio_streaming">Audio Streaming</span>
-            <span class="mw-chip" data-mw-feature="cloud_device_sync">Auto Mac Sync</span>
-          </div>
-          <div style="margin-top:14px">
-            <a class="btn btn-sm" data-mw-auth="signed-out" href="https://auth.megawebs.com/authorize?app=duodeck&redirect_uri=https%3A%2F%2Fduodeck.megawebs.com%2F">Sign in with Megawebs</a>
-            <a class="btn btn-sm" data-mw-auth="signed-in" hidden href="https://auth.megawebs.com/account?app=duodeck">Manage Megawebs Account</a>
-          </div>
+        <article class="card">
+          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2.5" width="12" height="23" rx="3"/><path d="M12.5 22h3"/></svg>
+          <h3>DuoDeck for iPhone and iPad</h3>
+          <p>Free on the App Store.</p>
+          <a class="btn" href="https://apps.apple.com/app/id6816359860">Open the App Store</a>
         </article>
       </div>
     </section>
 
-    <section class="section wrap" id="faq">
-      <div class="section-head">
-        <span class="section-kicker">Questions</span>
-        <h2>Quick answers</h2>
-      </div>
-      <div class="faq-list">
-        <article class="faq-item">
-          <h3>Is local Mac control really free?</h3>
-          <p>Yes. Direct Wi-Fi and USB pairing between your iPhone/iPad and Mac requires no account, no subscription, and no paywall.</p>
-        </article>
-        <article class="faq-item">
-          <h3>Why do I need DuoDeck Host on my Mac?</h3>
-          <p>macOS requires user-approved Screen Recording and Accessibility permissions inside a local host app to capture windows and inject pointer or key events.</p>
-        </article>
-        <article class="faq-item">
-          <h3>Can I use it over USB as well as Wi-Fi?</h3>
-          <p>Yes. Connect on the same local Wi-Fi network or over a direct USB cable connection with automatic Bonjour discovery or 12-digit code entry.</p>
-        </article>
-        <article class="faq-item">
-          <h3>Where do I get help or report a bug?</h3>
-          <p>Visit our <a href="/support">Support page</a>, email <a href="mailto:support@megawebs.com">support@megawebs.com</a>, or open an issue on <a href="https://github.com/samihalawa/2026-CODEX-DuoDeck/issues">GitHub</a>.</p>
-        </article>
+    <section class="wrap section" id="questions">
+      <h2>Questions</h2>
+      <div class="questions">
+        <details>
+          <summary>What do I need?</summary>
+          <p>A Mac with macOS 14 or later running DuoDeck Host, and DuoDeck on your iPhone or iPad. Both are free.</p>
+        </details>
+        <details>
+          <summary>Why does DuoDeck Host ask for permissions?</summary>
+          <p>macOS asks you to allow Screen Recording so DuoDeck Host can show your screen, and Accessibility so your taps and keys reach the Mac.</p>
+        </details>
+        <details>
+          <summary>Can I reach my Mac away from home?</summary>
+          <p>Yes. Turn on Away from Home in DuoDeck Host, then reach the Mac you paired from another network through your VPN or a forwarded port.</p>
+        </details>
+        <details>
+          <summary>My Mac does not appear. What now?</summary>
+          <p>Check that DuoDeck Host is running and both devices are on the same Wi-Fi, or turn on Direct Connection in DuoDeck.</p>
+        </details>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="wrap">
-      <div class="footer-grid">
-        <div class="footer-col">
-          <a class="brand" href="/">
-            <img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="26" height="26">
-            DuoDeck
-          </a>
-          <p class="meta-line">Native Mac remote control for iPhone, iPad, and iPhone Duo. Free local mode, Apache 2.0 licensed.</p>
-        </div>
-        <div class="footer-col">
-          <h3>Product</h3>
-          <ul>
-            <li><a href="#features">Features</a></li>
-            <li><a href="#preview">Interactive preview</a></li>
-            <li><a href="#iphone-duo">iPhone Duo support</a></li>
-            <li><a href="#downloads">Mac Host download</a></li>
-          </ul>
-        </div>
-        <div class="footer-col">
-          <h3>Resources</h3>
-          <ul>
-            <li><a href="/support">Support &amp; setup</a></li>
-            <li><a href="https://github.com/samihalawa/2026-CODEX-DuoDeck">GitHub repository</a></li>
-            <li><a href="https://github.com/samihalawa/2026-CODEX-DuoDeck/issues">Report an issue</a></li>
-            <li><a href="mailto:support@megawebs.com">support@megawebs.com</a></li>
-          </ul>
-        </div>
-        <div class="footer-col">
-          <h3>Legal &amp; Privacy</h3>
-          <ul>
-            <li><a href="/privacy">Privacy Policy</a></li>
-            <li><a href="/terms">Terms of Use</a></li>
-            <li><button type="button" class="link-btn" id="manageConsent">Privacy preferences</button></li>
-          </ul>
-        </div>
-      </div>
-
-      <div class="footer-main">
-        <p>© 2026 Agents AI Ltd. · Apache 2.0 · Independent product, not affiliated with Apple Inc.</p>
-        <nav aria-label="Footer">
-          <a href="/">Home</a>
-          <a href="/support">Support</a>
-          <a href="/privacy">Privacy</a>
-          <a href="/terms">Terms</a>
-        </nav>
-      </div>
+      <span>© 2026 Agents AI Ltd.</span>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
     </div>
   </footer>
 
-  <aside class="consent-banner" id="consentBanner" hidden role="dialog" aria-label="Analytics consent">
-    <p>We use privacy-first analytics on <span class="code-inline">posthog.megawebs.com</span> only with your permission to measure downloads and improve DuoDeck.</p>
-    <div class="consent-actions">
-      <button type="button" class="btn btn-primary btn-sm" id="consentAccept">Accept analytics</button>
-      <button type="button" class="btn btn-sm" id="consentDecline">Essential only</button>
+  <aside class="consent-banner" id="consentBanner" hidden role="region" aria-label="Analytics choice">
+    <p>DuoDeck measures visits to this site only if you accept.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="consentDecline">Decline</button>
+      <button type="button" class="btn btn-prominent" id="consentAccept">Accept</button>
     </div>
   </aside>
 </body>
