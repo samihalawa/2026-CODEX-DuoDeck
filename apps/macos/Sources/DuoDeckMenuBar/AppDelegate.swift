@@ -1,7 +1,8 @@
 import AppKit
 import DuoDeckHostCore
 
-/// DuoDeck Host is a normal Mac app with one primary window and a status-item shortcut.
+/// DuoDeck Host is a normal Mac app with one main window (DuoDeck Host, its settings in toolbar
+/// tabs) and a status item.
 /// Its host keeps serving paired devices when the window closes; Quit ends the host through
 /// the existing orderly shutdown path.
 ///
@@ -22,7 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     let model = AppModel()
     private var statusItem: StatusItemController?
     private var settingsWindow: SettingsWindowController?
-    private var homeWindow: HomeWindowController?
     private var logWindow: LogWindowController?
     private var pairingWindow: PairDeviceWindowController?
     private var cableNotice: CableNoticeWindowController?
@@ -37,7 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem = item
         model.onPresentation = { [weak item] p in item?.show(p) }
         model.showSettings = { [weak self] tab in self?.showSettings(tab: tab) }
-        model.showHome = { [weak self] in self?.showHome() }
         model.settingsWindowForTests = { [weak self] in self?.settingsWindow }
         model.showLog = { [weak self] in self?.showLog() }
         // An offer can come from a device's request (its ask at the home door, or kind 21), and the
@@ -60,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         model.settings.onPairingWindowSharingChange = { [weak self] in self?.pairingWindow?.applySharing() }
         // UI-only lifecycle checks stop here, before listeners, capture, identity, or pairing start.
         ApplicationLifecycleCheck.runIfAsked(delegate: self, model: model)
-        showHome()
+        showSettings(tab: nil)
         // Always, not only with the virtual display on: Settings can turn it on at any time, and a
         // kill must then still put the streamed window back.
         HostShutdown.install { [model] in model.coordinator }
@@ -68,10 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         DebugHooks.schedule(model: model)
     }
 
-    /// Dock, Finder, Spotlight, and Open restore the same primary window, including after Close
-    /// or Minimize. A remote pairing panel being visible does not prevent this.
+    /// Dock, Finder, Spotlight, and Open restore the same main window, on the tab it was last on,
+    /// including after Close or Minimize. A remote pairing panel being visible does not prevent this.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showHome()
+        showSettings(tab: nil)
         return false
     }
 
@@ -80,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        let open = menu.addItem(withTitle: "Show DuoDeck", action: #selector(showMainWindow(_:)), keyEquivalent: "")
+        let open = menu.addItem(withTitle: "Show DuoDeck Host", action: #selector(showMainWindow(_:)), keyEquivalent: "")
         open.target = self
         let pair = menu.addItem(withTitle: "Pair iPhone or iPad…", action: #selector(pairDevice(_:)), keyEquivalent: "")
         pair.target = self
@@ -141,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     // MARK: Windows
 
-    @objc func showMainWindow(_ sender: Any?) { showHome() }
+    @objc func showMainWindow(_ sender: Any?) { showSettings(tab: nil) }
 
     @objc func pairDevice(_ sender: Any?) { model.pairDevice() }
 
@@ -153,10 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc func openHelp(_ sender: Any?) {
-        if let url = URL(string: "https://duodeck.megawebs.com/#how") { NSWorkspace.shared.open(url) }
+        if let url = URL(string: "https://duodeck.megawebs.com/support") { NSWorkspace.shared.open(url) }
     }
 
-    /// Settings… (⌘,) restores the controls in the primary window.
+    /// Settings… (⌘,) brings the main window forward.
     @objc func showSettings(_ sender: Any?) {
         showSettings(tab: nil)
     }
@@ -165,13 +164,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let controller = settingsWindow ?? SettingsWindowController(model: model)
         settingsWindow = controller
         controller.show(tab: tab)
-    }
-
-    /// The home window: what the app opens with, and what the Dock, the menu bar item and ⌘0 bring back.
-    func showHome() {
-        let controller = homeWindow ?? HomeWindowController(model: model)
-        homeWindow = controller
-        controller.show()
     }
 
     func showLog() {

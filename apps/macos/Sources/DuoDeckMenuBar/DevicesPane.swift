@@ -3,16 +3,17 @@ import SwiftUI
 import DuoDeckHostCore
 import StreamProtocol
 
-/// Settings › Devices, live: Require pairing, which the model keeps in the identity store beside
-/// the trust list (never in UserDefaults), the pairing window's switch for screen sharing (in
-/// UserDefaults, HostSettings), and the paired devices from the host's status (pushed, so nothing
-/// polls), with the model's actions.
+/// Settings › Devices, live: Ask for a code from new devices (Require pairing, which the model keeps
+/// in the identity store beside the trust list, never in UserDefaults), the pairing window's switch
+/// for screen sharing (in UserDefaults, HostSettings), and the paired devices from the host's status
+/// (pushed, so nothing polls), with the model's actions.
 struct LiveDevicesPane: View {
     let model: AppModel
     @Bindable var settings: HostSettings
 
     var body: some View {
         DevicesPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
+                    connected: Set(model.presentation.devices.map(\.title)),
                     requirePairing: Binding(get: { settings.config.requirePairing }, set: { model.setRequirePairing($0) }),
                     showPairingWindowToScreenSharing: $settings.showPairingWindowToScreenSharing,
                     requirePairingProblem: model.requirePairingProblem,
@@ -22,11 +23,10 @@ struct LiveDevicesPane: View {
     }
 }
 
-/// The Devices pane (docs/home-pairing-plan.md §6.1): Require pairing; Show the pairing window to
-/// screen sharing (issue #108, PairingWindowSharing); and the devices paired with this Mac at home
-/// and from afar (one trust list), each with how it paired and how it last connected, Remove, rename
-/// and Pair iPhone or iPad…. Values in, actions out, so the previews can draw every state. Errors
-/// show inline, never in alerts.
+/// The Devices tab (HostSettingsWindow; docs/home-pairing-plan.md §6.1): the devices paired with this
+/// Mac at home and from afar (one trust list), each Connected or when it last connected, with Details…,
+/// Rename… and Remove… (which asks); Pair iPhone or iPad…; and the two switches, always visible. Values
+/// in, actions out, so the previews can draw every state. Problems show in place, never in alerts.
 struct DevicesPane: View {
     struct Actions {
         var pair: () -> Void = {}
@@ -35,7 +35,11 @@ struct DevicesPane: View {
         var rename: (String, String) -> Void = { _, _ in }
     }
 
+    static let iosApp = URL(string: "https://apps.apple.com/app/id6832548998")!
+
     let status: RemoteStatus
+    /// The names of the devices connected now, as the host lists them.
+    var connected: Set<String> = []
     @Binding var requirePairing: Bool
     /// Screen Sharing and other remote desktop apps show the pairing window (off by default).
     @Binding var showPairingWindowToScreenSharing: Bool
@@ -46,7 +50,6 @@ struct DevicesPane: View {
     var now: Date?
 
     @State private var removedName: String?
-    @State private var showPairingOptions = false
     /// A Remove the keychain did not keep: the device's name and why.
     @State private var removeProblem: (name: String, reason: String)?
 
@@ -68,23 +71,22 @@ struct DevicesPane: View {
             } else if let p = requirePairingProblem {
                 Section {
                     Warning(p.wanted
-                            ? "Pairing is required until DuoDeck Host quits. The keychain couldn’t be updated (\(withoutFullStop(p.reason))). Try again."
-                            : "Pairing is still required. The keychain couldn’t be updated (\(withoutFullStop(p.reason))). Try again.")
-                }
-            }
-            if !requirePairing {
-                Section {
-                    Warning("Pairing is off. Any device on your network can see and control this Mac.")
+                            ? "A code is asked for until DuoDeck Host quits. The keychain couldn’t be updated (\(withoutFullStop(p.reason))). Try again."
+                            : "A code is still asked for. The keychain couldn’t be updated (\(withoutFullStop(p.reason))). Try again.")
                 }
             }
             Section {
-                DisclosureGroup("Pairing options", isExpanded: $showPairingOptions) {
-                    Toggle("Require pairing", isOn: $requirePairing)
-                        .disabled(unavailable != nil)
-                    Footnote("Pair each device once with the Mac’s code or over USB. Connections are encrypted.")
-                    Toggle("Show pairing to screen sharing", isOn: $showPairingWindowToScreenSharing)
-                        .padding(.top, 6)
-                    Footnote("For setup through Screen Sharing or another remote desktop app. Anyone viewing that remote screen can read the code. Devices streaming this Mac never show it.")
+                Toggle(isOn: $requirePairing) {
+                    Text("Ask for a code from new devices")
+                    Text("Pair each device once with this Mac’s code or over USB. Connections are encrypted.")
+                }
+                .disabled(unavailable != nil)
+                if !requirePairing {
+                    Warning("No code is asked for. Any device on your network can see and control this Mac.")
+                }
+                Toggle(isOn: $showPairingWindowToScreenSharing) {
+                    Text("Show the pairing window to screen sharing")
+                    Text("For setup through Screen Sharing or another remote desktop app. Anyone viewing that remote screen can read the code. Devices streaming this Mac never show it.")
                 }
             }
         }
@@ -102,23 +104,22 @@ struct DevicesPane: View {
                 // The trust list lives with the key: unread, not empty.
                 Text("Your paired devices show here once DuoDeck Host can use its key again.").foregroundStyle(.secondary)
             } else if status.paired.isEmpty {
-                HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 6) {
                     Image(systemName: "ipad.and.iphone")
-                        .font(.system(size: 22))
+                        .font(.title)
                         .foregroundStyle(.secondary)
-                        .frame(width: 32)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No paired devices").fontWeight(.medium)
-                        Text("Pair your iPhone or iPad to stream and control this Mac.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text("No Devices Yet").font(.headline)
+                    Text("Get DuoDeck on your iPhone or iPad from the App Store, then pair it with this Mac.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Link("DuoDeck on the App Store", destination: Self.iosApp)
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             }
             ForEach(status.paired) { device in
-                PairedDeviceRow(device: device, now: now,
+                PairedDeviceRow(device: device, connected: connected.contains(device.name), now: now,
                                 remove: {
                                     // Said only once the keychain kept it: otherwise the device
                                     // would be trusted again at the next launch.
@@ -132,40 +133,44 @@ struct DevicesPane: View {
                                 },
                                 rename: { actions.rename(device.id, $0) })
             }
-            Button("Pair iPhone or iPad…") { actions.pair() }
-                .buttonStyle(.borderedProminent)
-                .disabled(unavailable != nil)
+            HStack {
+                Spacer()
+                Button("Pair iPhone or iPad…") { actions.pair() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(unavailable != nil)
+            }
         } header: {
             Text("Paired Devices")
         } footer: {
-            Footnote("A paired device can see and control this Mac on your network, nearby, and from afar while Remote Access is on. If one is lost, remove it here.")
+            Footnote("A paired device can see and control this Mac on your network, nearby, and from afar while Away from Home is on. If one is lost, remove it here.")
         }
     }
 }
 
-/// One paired device: its name (double-click to rename: Return saves, Esc cancels), how it paired,
-/// when and how it last connected (at home or from away), and Remove, with no confirmation since
-/// it only takes access away.
+/// One paired device: its name, Connected or when it last connected, and its menu: Details… (a
+/// sheet), Rename… (a sheet with one field) and Remove…, which asks first.
 struct PairedDeviceRow: View {
     let device: PairedDeviceSummary
+    var connected = false
     let now: Date?
     let remove: () -> Void
     let rename: (String) -> Void
 
-    @State private var editing = false
     @State private var showDetails = false
+    @State private var renaming = false
+    @State private var confirmRemove = false
     @State private var text = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         LabeledContent {
             Menu {
                 Button("Details…") { showDetails = true }
-                Button("Rename…") { startEditing() }
-                Divider()
-                Button(role: .destructive, action: remove) {
-                    Label("Remove Device", systemImage: "trash")
+                Button("Rename…") {
+                    text = device.name
+                    renaming = true
                 }
+                Divider()
+                Button("Remove…", role: .destructive) { confirmRemove = true }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -174,39 +179,56 @@ struct PairedDeviceRow: View {
             .fixedSize()
             .help("Details, rename, or remove \(device.name)")
             .accessibilityLabel("Options for \(device.name)")
-            .popover(isPresented: $showDetails) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(device.name).font(.headline)
-                    Text(Self.detail(device, now: now ?? Date()))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(16)
-                .frame(width: 300, alignment: .leading)
-            }
         } label: {
-            if editing {
-                TextField("Name", text: $text)
-                    .focused($focused)
-                    .onSubmit {
-                        rename(text)
-                        editing = false
-                    }
-                    .onExitCommand { editing = false }
-            } else {
-                Text(DuoDeckHostStyle.deviceName(device.name))
-                    .onTapGesture(count: 2) { startEditing() }
-                    .accessibilityAction(named: "Rename") { startEditing() }
+            Text(shortDeviceName(device.name))
+            Text(connected ? "Connected" : Self.lastConnection(device, now: now ?? Date()))
+                .foregroundStyle(connected ? Color.green : Color.secondary)
+        }
+        .alert("Remove \(shortDeviceName(device.name))?", isPresented: $confirmRemove) {
+            Button("Remove \(shortDeviceName(device.name))", role: .destructive, action: remove)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It will need a new code to connect again.")
+        }
+        .sheet(isPresented: $showDetails) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(device.name).font(.headline)
+                Text(Self.detail(device, now: now ?? Date()))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("Done") { showDetails = false }
+                        .keyboardShortcut(.defaultAction)
+                }
             }
-            Text(Self.lastConnection(device, now: now ?? Date()))
+            .padding(20)
+            .frame(width: 380, alignment: .leading)
+        }
+        .sheet(isPresented: $renaming) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Rename \(shortDeviceName(device.name))").font(.headline)
+                TextField("Name", text: $text)
+                    .onSubmit(commitRename)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { renaming = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Rename", action: commitRename)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 340)
         }
     }
 
-    private func startEditing() {
-        text = device.name
-        editing = true
-        focused = true
+    private func commitRename() {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        rename(name)
+        renaming = false
     }
 
     private static func lastConnection(_ device: PairedDeviceSummary, now: Date) -> String {

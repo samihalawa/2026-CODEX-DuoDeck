@@ -4,8 +4,9 @@ import SwiftUI
 import DuoDeckHostCore
 import StreamProtocol
 
-/// One navigation section: a native grouped Form inside the resizable main window. The controls bind straight to
-/// `settings.config`, whose didSet is the one path to the host (see HostSettings).
+/// One toolbar tab: a native grouped Form in a 620 pt column, centred in the resizable main window.
+/// The controls bind straight to `settings.config`, whose didSet is the one path to the host (see
+/// HostSettings).
 struct SettingsPane: View {
     let tab: SettingsTab
     let model: AppModel
@@ -18,31 +19,28 @@ struct SettingsPane: View {
     var previewFirewall: FirewallRule.Verdict?
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch tab {
-            case .general: GeneralPane(model: model, settings: model.settings, previewUpdates: previewUpdates,
-                                       previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)
+        Group {
+            switch tab.navigationGroup {
             case .devices: LiveDevicesPane(model: model, settings: model.settings)
             case .streaming: StreamingPane(model: model, settings: model.settings)
-            case .advanced: AdvancedPane(model: model, settings: model.settings)
-            case .virtualDisplay: VirtualDisplayPane(model: model, settings: model.settings)
-            case .permissions: PermissionsPane(model: model)
-            case .remoteAccess: LiveRemoteAccessPane(model: model, settings: model.settings)
-                }
+            case .network: LiveNetworkPane(model: model, settings: model.settings)
+            case .advanced: AdvancedPane(model: model)
+            default: GeneralPane(model: model, settings: model.settings, previewUpdates: previewUpdates,
+                                 previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)
             }
-            .formStyle(.grouped)
         }
+        .formStyle(.grouped)
+        .frame(maxWidth: 620)
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
-        // Permissions and the login item change behind DuoDeck's back, in System Settings. Re-read
-        // them once a second, only while this tab is on screen, and when DuoDeck becomes active; an
-        // idle DuoDeck with Settings closed wakes for nothing. The Devices and Remote Access panes
-        // follow the host's status, which is pushed, so they poll nothing.
+        // Permissions and the login item change behind DuoDeck Host's back, in System Settings. Re-read
+        // them once a second, only while General or Advanced is on screen, and when DuoDeck Host
+        // becomes active; an idle app with its window closed wakes for nothing. The other tabs follow
+        // the host's status, which is pushed, so they poll nothing.
         .task(id: model.visibleSettingsTab) {
-            // General on screen: whether the macOS firewall blocks DuoDeck, asked again (FirewallCheck).
-            if model.visibleSettingsTab == tab, tab == .general { model.coordinator?.checkFirewall() }
+            // General on screen: whether the macOS firewall blocks DuoDeck Host, asked again (FirewallCheck).
+            if model.visibleSettingsTab?.navigationGroup == tab, tab == .general { model.coordinator?.checkFirewall() }
             guard let visible = model.visibleSettingsTab, visible.navigationGroup == tab.navigationGroup,
-                  visible != .streaming, visible != .devices, visible != .remoteAccess, visible != .advanced else { return }
+                  tab.navigationGroup == .general || tab.navigationGroup == .advanced else { return }
             while !Task.isCancelled {
                 model.permissions.refresh()
                 model.loginItem.refresh()
@@ -53,9 +51,23 @@ struct SettingsPane: View {
             model.permissions.refresh()
             model.loginItem.refresh()
             // Back from Terminal with the command run: General's firewall line follows.
-            if model.visibleSettingsTab == tab, tab == .general { model.coordinator?.checkFirewall() }
+            if model.visibleSettingsTab?.navigationGroup == tab, tab == .general { model.coordinator?.checkFirewall() }
         }
     }
+}
+
+/// "DuoDeck" as the Mac app's name in a line made elsewhere becomes "DuoDeck Host" (the iOS app keeps
+/// its own name, so only the shared policy lines that speak of this app go through here).
+func hostWording(_ text: String) -> String {
+    text.replacingOccurrences(of: "DuoDeck’s executable", with: "DuoDeck Host")
+        .replacingOccurrences(of: "DuoDeck Host", with: "DuoDeck")
+        .replacingOccurrences(of: "DuoDeck", with: "DuoDeck Host")
+}
+
+/// "8 Mbps": a bitrate as the Bitrate and Quality when away menus name it.
+func bitrateTitle(_ bitrate: Int) -> String {
+    let mbps = Double(bitrate) / 1_000_000
+    return mbps == mbps.rounded() ? "\(Int(mbps)) Mbps" : String(format: "%.1f Mbps", mbps)
 }
 
 /// Footer text the way System Settings sets it: small, secondary, from the leading edge.
@@ -77,7 +89,7 @@ struct Warning: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(DuoDeckHostStyle.warn)
+            .foregroundStyle(.orange)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -89,41 +101,46 @@ func withoutFullStop(_ text: String) -> String {
 
 // MARK: Firewall
 
-/// The macOS firewall keeps devices out (FirewallRule; a user's report of 2026-10-29), in the
-/// Permissions pane's style: what it blocks and why that matters, then the Terminal command that
-/// unblocks DuoDeck, the running executable's path in it, with Copy; or, for Block all incoming
-/// connections, where to turn it off. Nothing while the firewall lets devices in. DuoDeck never runs the
-/// command itself (it needs an administrator). Drawn alone in the previews in each verdict.
-struct FirewallSection: View {
+/// The macOS firewall keeps devices out (FirewallRule; a user's report of 2026-10-29): General's
+/// status row says so in place, with Open Firewall Settings…, and the Terminal command that unblocks
+/// DuoDeck Host (the running executable's path in it) with Copy; or, for Block all incoming
+/// connections, where to turn it off. Nothing while the firewall lets devices in. DuoDeck Host never
+/// runs the command itself (it needs an administrator). Drawn alone in the previews in each verdict.
+struct FirewallRows: View {
     let verdict: FirewallRule.Verdict
     @State private var copied = false
 
     var body: some View {
         if let line = FirewallRule.Copy.paneLine(verdict) {
             let command = FirewallRule.Copy.command(verdict)
-            Section {
+            LabeledContent {
+                Button("Open Firewall Settings…") { Self.openFirewallSettings() }
+            } label: {
+                Label("The firewall is blocking DuoDeck Host", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(hostWording(line))
+            }
+            if let lines = FirewallRule.Copy.commandLines(verdict) {
                 LabeledContent {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(DuoDeckHostStyle.warn)
-                        if let command {
-                            Button(copied ? "Copied" : "Copy") { copy(command) }
-                                .help("Copies the command, to paste into Terminal")
-                        }
+                    if let command {
+                        Button(copied ? "Copied" : "Copy") { copy(command) }
+                            .help("Copies the command, to paste into Terminal")
                     }
                 } label: {
-                    Text("Firewall")
-                    Text(line.replacingOccurrences(of: "DuoDeck’s executable", with: "DuoDeck Host"))
-                }
-                if let lines = FirewallRule.Copy.commandLines(verdict) {
                     // A line for the tool and one for each option, never "--" over "unblockapp".
                     Text(verbatim: lines.joined(separator: "\n"))
-                        .font(.system(.callout, design: .monospaced))
+                        .font(.callout.monospaced())
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(command ?? "")
                 }
             }
+        }
+    }
+
+    static func openFirewallSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -142,41 +159,42 @@ struct FirewallSection: View {
 
 // MARK: Clipboard
 
-/// Share clipboard with devices (HostClipboard, docs/clipboard-plan.md): the switch and its footnote,
-/// and while the switch is on and macOS does not allow every read DuoDeck makes on its own
-/// (ClipboardPolicy.MacAccess), why what is copied here stays on this Mac and the way to allow it.
-/// Drawn alone in the previews in each of macOS's answers (DebugHooks).
-struct ClipboardSection: View {
+/// Share clipboard (HostClipboard, docs/clipboard-plan.md): the switch, and while it is on and macOS
+/// does not allow every read DuoDeck Host makes on its own (ClipboardPolicy.MacAccess), why what is
+/// copied here stays on this Mac and the way to allow it. Rows of General's section beside Open at
+/// login; drawn alone in the previews in each of macOS's answers (DebugHooks).
+struct ClipboardRows: View {
     @Binding var shareClipboard: Bool
     let access: ClipboardPolicy.MacAccess
     var allow: () -> Void = {}
 
     var body: some View {
-        Section {
-            Toggle("Share clipboard with devices", isOn: $shareClipboard)
-            if shareClipboard, let warning = ClipboardPolicy.Copy.macAccessWarning(access) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Warning(warning.replacingOccurrences(of: "DuoDeck", with: "DuoDeck Host"))
-                    if let hint = ClipboardPolicy.Copy.macAccessHint(access) {
-                        Text(hint.replacingOccurrences(of: "DuoDeck", with: "DuoDeck Host"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button(ClipboardPolicy.Copy.macAccessButton, action: allow)
+        Toggle(isOn: $shareClipboard) {
+            Text("Share clipboard")
+            Text(ClipboardPolicy.Copy.macFootnote)
+        }
+        if shareClipboard, let warning = ClipboardPolicy.Copy.macAccessWarning(access) {
+            VStack(alignment: .leading, spacing: 6) {
+                Warning(hostWording(warning))
+                if let hint = ClipboardPolicy.Copy.macAccessHint(access) {
+                    Text(hostWording(hint))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Button(ClipboardPolicy.Copy.macAccessButton, action: allow)
             }
-        } footer: {
-            Footnote(ClipboardPolicy.Copy.macFootnote)
         }
     }
 }
 
 // MARK: Updates
 
-/// Settings › General's update check: the automatic switch, the line (what the last check found, or
-/// why DuoDeck cannot check), Open Release Page… while a newer release is offered, and Check Now. Plain
-/// values in, so the previews draw every state. Errors show here and in the log, never in an alert.
+/// Settings › General's Updates section, always open: Check automatically; the installed version
+/// with Check Now and the last check's line (or why DuoDeck Host cannot check); and, while a newer
+/// release is offered, "DuoDeck Host ‹v› is available" with Download…, which opens the release page
+/// in the browser. DuoDeck Host downloads and installs nothing itself (UpdatePolicy). Plain values in,
+/// so the previews draw every state. Errors show here and in the log, never in an alert.
 struct UpdatesSection: View {
     struct Actions {
         var checkNow: () -> Void = {}
@@ -184,230 +202,37 @@ struct UpdatesSection: View {
     }
 
     let pane: UpdatePolicy.Pane
+    /// The newer version offered, when there is one.
+    var offered: String?
     @Binding var automatic: Bool
     var actions = Actions()
 
     var body: some View {
         Section {
-            Toggle("Check for updates automatically", isOn: $automatic)
+            Toggle("Check automatically", isOn: $automatic)
             LabeledContent {
-                HStack(spacing: 8) {
-                    if let url = pane.releasePage {
-                        Button("Open Release Page…") { actions.openRelease(url) }
-                    }
-                    Button("Check Now") { actions.checkNow() }
-                        .disabled(!pane.canCheck)
-                }
+                Button("Check Now") { actions.checkNow() }
+                    .disabled(!pane.canCheck)
             } label: {
-                Text(pane.line)
-                    .foregroundStyle(pane.failed ? DuoDeckHostStyle.warn : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("DuoDeck Host \(AppModel.version)")
+                Text(hostWording(pane.line))
+                    .foregroundStyle(pane.failed ? Color.orange : Color.secondary)
             }
             // VoiceOver hears Check Now's result, which arrives after the click.
             .onChange(of: pane.resultID) { _, _ in
-                AccessibilityNotification.Announcement(pane.line).post()
+                AccessibilityNotification.Announcement(hostWording(pane.line)).post()
             }
+            if let url = pane.releasePage {
+                LabeledContent {
+                    Button("Download…") { actions.openRelease(url) }
+                } label: {
+                    Text(offered.map { "DuoDeck Host \($0) is available" } ?? "A newer DuoDeck Host is available")
+                }
+            }
+        } header: {
+            Text("Updates")
         } footer: {
-            Footnote(UpdatePolicy.footnote)
-        }
-    }
-}
-
-// MARK: Virtual Display
-
-struct VirtualDisplayPane: View {
-    let model: AppModel
-    @Bindable var settings: HostSettings
-    @State private var retrying = false
-
-    var body: some View {
-        let snapshot = model.coordinator?.status.snapshot ?? HostStatusSnapshot()
-        Form {
-            Section {
-                LabeledContent("Plan") {
-                    PlanBadge(pro: model.isPro)
-                }
-            }
-            Section {
-                Toggle("Stream from a virtual display", isOn: $settings.config.virtualDisplay)
-            } footer: {
-                Footnote("DuoDeck Host moves the window you pick onto an invisible display made for your device, so it keeps updating when other windows cover it and text is drawn at your device’s scale. The window leaves this screen while it streams and comes back when you stop streaming or quit DuoDeck Host.")
-            }
-            Section {
-                LabeledContent("Status") {
-                    HStack(spacing: 8) {
-                        Text(statusText(snapshot))
-                            .multilineTextAlignment(.trailing)
-                        if canRetry(snapshot) {
-                            Button("Try Again") {
-                                retrying = true
-                                Task { @MainActor in
-                                    await model.coordinator?.retryVirtualDisplay()
-                                    retrying = false
-                                }
-                            }
-                            .disabled(retrying || model.coordinator == nil)
-                        }
-                    }
-                }
-                if settings.config.virtualDisplay, let failure = snapshot.lastStageFailure {
-                    LabeledContent("Last window") {
-                        Text("Streamed where it is: \(failure)").multilineTextAlignment(.trailing)
-                    }
-                }
-            } footer: {
-                Footnote("Uses a private macOS interface (CGVirtualDisplay). If a macOS update breaks it, DuoDeck Host streams the window where it is.")
-            }
-        }
-    }
-
-    private func statusText(_ s: HostStatusSnapshot) -> String {
-        let sr = model.permissions.screenRecording, ax = model.permissions.accessibility
-        if s.virtualDisplayAPIMissing, let problem = s.virtualDisplayProblem {
-            return "Not available on this version of macOS: \(problem)"
-        }
-        if !sr && !ax { return "Needs Screen Recording and Accessibility" }
-        if !ax { return "Needs Accessibility" }
-        if !sr { return "Needs Screen Recording" }
-        if let problem = s.virtualDisplayProblem { return "Off for this session: \(problem)" }
-        return "Available"
-    }
-
-    /// A run-level disable (the system removed the display too often) can be retried; a missing
-    /// API or permission cannot.
-    private func canRetry(_ s: HostStatusSnapshot) -> Bool {
-        s.virtualDisplayProblem != nil && !s.virtualDisplayAPIMissing && model.permissions.allGranted
-    }
-}
-
-// MARK: Permissions
-
-struct PermissionsPane: View {
-    let model: AppModel
-
-    var body: some View {
-        let permissions = model.permissions
-        let network = model.coordinator?.status.snapshot.network
-        Form {
-            Section {
-                PermissionRow(title: "Screen Recording", allowed: permissions.screenRecording,
-                              // Not "on this network": a device connected over Direct Wireless shares none.
-                              explanation: "Lets DuoDeck Host capture the windows you pick on your iPhone or iPad, and their sound when Send Audio is on. Nothing is recorded or saved; frames and sound go straight to your devices.",
-                              button: "Allow…") {
-                    permissions.requestScreenRecording()
-                }
-                PermissionRow(title: "Accessibility", allowed: permissions.accessibility,
-                              explanation: "Lets your iPhone or iPad click, scroll and type on this Mac, and lets DuoDeck Host move and size the window it streams.",
-                              button: "Allow…") {
-                    permissions.requestAccessibility()
-                }
-            } footer: {
-                Footnote("In System Settings, allow DuoDeck Host itself. macOS decides whether access is granted.")
-            }
-            if !permissions.allGranted {
-                Section {
-                    LabeledContent("App requesting access") {
-                        Text(Bundle.main.bundlePath)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                    }
-                    LabeledContent {
-                        Button("Repair Permissions") { permissions.repairPermissions() }
-                    } label: {
-                        Text("Already on in System Settings?")
-                        Text("DuoDeck Host clears the old macOS record and asks again for this copy.")
-                    }
-                    Button("Show App in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                    }
-                } footer: {
-                    Footnote("Enable DuoDeck Host in both Screen Recording and Accessibility. If a switch is already on but this page still asks, use Repair Permissions.")
-                }
-            }
-            if permissions.outsideApplications {
-                Section {
-                    LabeledContent {
-                        Button("Move to Applications") { permissions.moveToApplications() }
-                    } label: {
-                        Text("DuoDeck Host isn’t in Applications")
-                        Text("Permissions stay with the copy you allowed. Move it to Applications and allow that copy.")
-                    }
-                }
-            }
-            if !permissions.otherCopies.isEmpty {
-                Section {
-                    LabeledContent {
-                        Button("Move to Trash") { permissions.trashOtherCopies() }
-                    } label: {
-                        Text(permissions.otherCopies.count == 1 ? "Another copy of DuoDeck Host" : "\(permissions.otherCopies.count) other copies of DuoDeck Host")
-                        Text(permissions.otherCopies.map { $0.path }.joined(separator: "\n"))
-                            .textSelection(.enabled)
-                    }
-                } footer: {
-                    Footnote("System Settings shows every copy as DuoDeck Host, so a switch can belong to one you don’t use. Keeping one copy avoids that.")
-                }
-            }
-            if let note = permissions.repairNote {
-                Section { Text(note) }
-            }
-            if permissions.relaunchSuggested {
-                Section {
-                    LabeledContent(permissions.screenRecording
-                                   ? "If sharing has not started, reopen DuoDeck Host to apply the change."
-                                   : "After enabling Screen Recording, reopen DuoDeck Host to apply the change.") {
-                        Button(permissions.canRelaunch ? "Relaunch DuoDeck Host" : "Quit DuoDeck Host") { permissions.relaunch() }
-                    }
-                }
-            }
-            if Self.networkNeedsHelp(network) {
-                Section {
-                    LabeledContent {
-                        Button("Open Local Network…") { permissions.openPrivacyPane("Privacy_LocalNetwork") }
-                    } label: {
-                        Text("Local Network")
-                        Text("If your iPhone or iPad can’t find this Mac, allow DuoDeck Host in Privacy & Security › Local Network.")
-                    }
-                }
-            }
-            if permissions.allGranted {
-                Section {
-                    Label("You’re all set. Open DuoDeck on your iPhone or iPad.", systemImage: "checkmark.seal.fill")
-                }
-            }
-        }
-    }
-
-    private static func networkNeedsHelp(_ network: HostStatusSnapshot.Network?) -> Bool {
-        switch network {
-        case .waiting, .failed: return true
-        default: return false
-        }
-    }
-}
-
-private struct PermissionRow: View {
-    let title: String
-    let allowed: Bool
-    let explanation: String
-    let button: String
-    let action: () -> Void
-
-    var body: some View {
-        LabeledContent {
-            if allowed {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(DuoDeckHostStyle.ok)
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(DuoDeckHostStyle.warn)
-                    Button(button, action: action)
-                }
-            }
-        } label: {
-            Text(title)
-            Text(explanation)
+            Footnote(hostWording(UpdatePolicy.footnote))
         }
     }
 }

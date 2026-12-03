@@ -226,7 +226,7 @@ enum DebugHooks {
             after(delay) {
                 model.permissions.refresh()
                 model.coordinator?.checkFirewall()   // as the menu does when it opens; the answer shows at the next
-                for line in MenuBuilder.dump(MenuBuilder.entries(for: model), card: model.presentation).split(separator: "\n") {
+                for line in MenuBuilder.dump(MenuBuilder.entries(for: model)).split(separator: "\n") {
                     print("DuoDeckMenuAfter \(delay) s: \(line)")
                 }
             }
@@ -238,7 +238,7 @@ enum DebugHooks {
                 model.loginItem.refresh()
                 model.coordinator?.checkFirewall()   // as the menu does when it opens
                 print("DuoDeckPrintMenuAfter \(printAfter) s:")
-                let text = MenuBuilder.dump(MenuBuilder.entries(for: model), card: model.presentation)
+                let text = MenuBuilder.dump(MenuBuilder.entries(for: model))
                 for line in text.split(separator: "\n", omittingEmptySubsequences: false) where !line.isEmpty { print("menu: \(line)") }
                 print("Settings › General's update line: \(model.updates.pane.line)")
                 // The macOS firewall's line as the pane shows it (FirewallRule), with its command.
@@ -391,31 +391,23 @@ enum DebugHooks {
         // General's update section is fixed at "Not checked yet.", whatever an earlier run stored;
         // its states are drawn alone below.
         let neverChecked = updatePaneSamples()[0].pane
-        for tab in SettingsTab.allCases where tab != .remoteAccess && tab != .devices {
+        for tab in SettingsTab.navigationTabs where tab != .network && tab != .devices {
             for (name, appearance) in appearances {
                 render(SettingsPane(tab: tab, model: model, previewUpdates: neverChecked, previewClipboardAccess: .allowed)
                         .background(Color(nsColor: .windowBackgroundColor)),
                        appearance: appearance, to: out.appendingPathComponent("pane-\(tab.rawValue)-\(name).png"))
             }
         }
-        // The legacy routes still select the single Advanced toolbar group. Exercise actual
-        // AppKit selection, then render its nested pages with their Back control.
+        // The older routes select the tab that holds their section.
         let navigation = SettingsTabController(model: model)
         precondition(navigation.tabViewItems.count == SettingsTab.navigationTabs.count)
         for route in SettingsTab.allCases {
             navigation.select(route)
             precondition(navigation.current == route, "Settings route changed: \(route.rawValue)")
         }
-        for route: SettingsTab in [.virtualDisplay, .permissions, .remoteAccess] {
-            for (name, appearance) in appearances {
-                render(AdvancedPane(model: model, settings: model.settings, previewTab: route)
-                        .formStyle(.grouped).frame(width: 560)
-                        .background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("pane-advanced-\(route.rawValue)-\(name).png"))
-            }
-        }
         for sample in devicesPaneSamples() {
-            let pane = DevicesPane(status: sample.status, requirePairing: .constant(sample.requirePairing),
+            let pane = DevicesPane(status: sample.status, connected: sample.name == "required" ? ["iPad (iPad14,1)"] : [],
+                                   requirePairing: .constant(sample.requirePairing),
                                    showPairingWindowToScreenSharing: .constant(sample.showPairingWindowToScreenSharing),
                                    requirePairingProblem: nil, actions: DevicesPane.Actions(), now: previewNow)
                 .formStyle(.grouped)
@@ -434,7 +426,7 @@ enum DebugHooks {
                    appearance: appearance, to: out.appendingPathComponent("pane-general-firewall-\(name).png"))
         }
         for (sampleName, verdict) in firewallSamples {
-            let section = Form { FirewallSection(verdict: verdict) }
+            let section = Form { Section { FirewallRows(verdict: verdict) } }
                 .formStyle(.grouped)
                 .frame(width: 520)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -449,7 +441,7 @@ enum DebugHooks {
             ("off-denied", false, .denied),
         ]
         for (sampleName, on, access) in clipboardSamples {
-            let section = Form { ClipboardSection(shareClipboard: .constant(on), access: access) }
+            let section = Form { Section { ClipboardRows(shareClipboard: .constant(on), access: access) } }
                 .formStyle(.grouped)
                 .frame(width: 520)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -458,7 +450,7 @@ enum DebugHooks {
             }
         }
         for sample in updatePaneSamples() {
-            let section = Form { UpdatesSection(pane: sample.pane, automatic: .constant(sample.automatic)) }
+            let section = Form { UpdatesSection(pane: sample.pane, offered: sample.pane.releasePage == nil ? nil : "0.4", automatic: .constant(sample.automatic)) }
                 .formStyle(.grouped)
                 .frame(width: 520)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -467,14 +459,15 @@ enum DebugHooks {
             }
         }
         for sample in remotePaneSamples() {
-            let pane = RemoteAccessPane(status: sample.status, remoteAccess: .constant(sample.status.remoteAccess),
-                                        internetAccess: .constant(sample.status.internetAccess), port: 7455,
-                                        addressName: sample.status.addressName, actions: RemoteAccessPane.Actions())
+            let pane = NetworkPane(status: sample.status, macName: "Studio", directConnection: .constant(false),
+                                   remoteAccess: .constant(sample.status.remoteAccess), awayBitrate: .constant(4_000_000),
+                                   internetAccess: .constant(sample.status.internetAccess), port: 7455,
+                                   addressName: sample.status.addressName, actions: NetworkPane.Actions())
                 .formStyle(.grouped)
                 .frame(width: 520)
                 .background(Color(nsColor: .windowBackgroundColor))
             for (name, appearance) in appearances {
-                render(pane, appearance: appearance, to: out.appendingPathComponent("pane-remote-\(sample.name)-\(name).png"))
+                render(pane, appearance: appearance, to: out.appendingPathComponent("pane-network-\(sample.name)-\(name).png"))
             }
         }
         for sample in pairingSamples() {
@@ -495,63 +488,47 @@ enum DebugHooks {
         }
 
         var menuText = ""
-        let login = LoginState(available: true, on: false, needsApproval: false, error: nil)
         for sample in samples() {
             let p = StatusText.present(snapshot: sample.snapshot, permissions: sample.permissions,
                                        startupError: sample.startupError, hasCoordinator: true, now: previewNow)
-            for (name, appearance) in appearances {
-                render(StatusCard(presentation: p).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("card-\(sample.name)-\(name).png"))
-            }
-            if ["idle", "streaming", "permissions-missing", "devices-cant-connect"].contains(sample.name) {
-                for (name, appearance) in appearances {
-                    render(HomeView(model: model, previewPresentation: p,
-                                    previewAllGranted: sample.permissions.screenRecording && sample.permissions.accessibility,
-                                    previewPaired: [
-                                        PairedDeviceSummary(id: "a", keyPrefix: "5KD2Q7", name: "iPad", model: "iPad14,1",
-                                                            pairedAt: previewNow.addingTimeInterval(-86_400 * 9), method: "qr",
-                                                            lastSeen: previewNow.addingTimeInterval(-120), lastRoute: "over Wi‑Fi"),
-                                        PairedDeviceSummary(id: "b", keyPrefix: "9QX1MM", name: "Sami’s iPhone", model: "iPhone16,1",
-                                                            pairedAt: previewNow.addingTimeInterval(-86_400 * 3), method: "cable",
-                                                            lastSeen: previewNow.addingTimeInterval(-86_400), lastRoute: "through Tailscale")],
-                                    previewImage: sample.name == "streaming" ? homePreviewSample() : nil)
-                            .frame(width: 1100, height: 720),
-                           appearance: appearance, to: out.appendingPathComponent("home-\(sample.name)-\(name).png"))
-                }
-            }
             if ["idle", "streaming", "permissions-missing", "startup-error", "remote-port-in-use", "devices-cant-connect"].contains(sample.name) {
+                let granted = sample.permissions.screenRecording && sample.permissions.accessibility
                 for (name, appearance) in appearances {
                     render(GeneralPane(model: model, settings: model.settings, previewUpdates: neverChecked,
                                        previewClipboardAccess: .allowed, previewPresentation: p,
-                                       previewAllPermissionsGranted: sample.permissions.screenRecording && sample.permissions.accessibility)
-                            .formStyle(.grouped).frame(width: 560)
+                                       previewAllPermissionsGranted: granted, previewHasPaired: true)
+                            .formStyle(.grouped).frame(width: 620)
                             .background(Color(nsColor: .windowBackgroundColor)),
                            appearance: appearance, to: out.appendingPathComponent("pane-general-\(sample.name)-\(name).png"))
                 }
+                if sample.name == "idle" || sample.name == "permissions-missing" {
+                    for (name, appearance) in appearances {
+                        render(GeneralPane(model: model, settings: model.settings, previewUpdates: neverChecked,
+                                           previewClipboardAccess: .allowed, previewPresentation: p,
+                                           previewAllPermissionsGranted: granted, previewHasPaired: false)
+                                .formStyle(.grouped).frame(width: 620)
+                                .background(Color(nsColor: .windowBackgroundColor)),
+                               appearance: appearance, to: out.appendingPathComponent("pane-general-setup-\(sample.name)-\(name).png"))
+                    }
+                }
             }
-            var config = model.settings.config
-            config.virtualDisplay = sample.snapshot.virtualDisplayOn     // the checkmarks match the sample
-            config.sendAudio = sample.snapshot.audio != nil
-            let entries = MenuBuilder.entries(presentation: p, config: config, login: login, permissions: sample.permissions)
+            let entries = MenuBuilder.entries(presentation: p)
             menuText += "=== \(sample.name) (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
-            menuText += MenuBuilder.dump(entries, card: p) + "\n"
+            menuText += MenuBuilder.dump(entries) + "\n"
         }
-        // A device's link that does not keep up (docs/remote-bundle-plan.md §6.6): cards only.
+        // A device's link that does not keep up (docs/remote-bundle-plan.md §6.6): its status line.
         for sample in linkSamples() {
             let p = StatusText.present(snapshot: sample.snapshot, permissions: sample.permissions,
                                        startupError: sample.startupError, hasCoordinator: true)
-            for (name, appearance) in appearances {
-                render(StatusCard(presentation: p).padding(.vertical, 4).background(Color(nsColor: .windowBackgroundColor)),
-                       appearance: appearance, to: out.appendingPathComponent("card-\(sample.name)-\(name).png"))
-            }
+            menuText += "=== \(sample.name) (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
+            menuText += MenuBuilder.dump(MenuBuilder.entries(presentation: p)) + "\n"
         }
         // A newer release found (0.4 against 0.3): the idle menu with its item; the glyph stays.
         if let idle = samples().first(where: { $0.name == "idle" }) {
             let p = StatusText.present(snapshot: idle.snapshot, permissions: idle.permissions, startupError: nil, hasCoordinator: true)
-            let entries = MenuBuilder.entries(presentation: p, config: model.settings.config, login: login, permissions: idle.permissions,
-                                              update: (offer: previewOffer, running: DuoDeckVersion("0.3.0")!))
+            let entries = MenuBuilder.entries(presentation: p, update: (offer: previewOffer, running: DuoDeckVersion("0.3.0")!))
             menuText += "=== update-available (glyph: \(p.glyph), tooltip: \(p.tooltip))\n"
-            menuText += MenuBuilder.dump(entries, card: p) + "\n"
+            menuText += MenuBuilder.dump(entries) + "\n"
         }
         try? menuText.write(to: out.appendingPathComponent("menu.txt"), atomically: true, encoding: .utf8)
         renderGlyphSheet(to: out.appendingPathComponent("glyphs.png"))
@@ -573,14 +550,6 @@ enum DebugHooks {
         try? fitting.write(to: out.appendingPathComponent("settings-fit.txt"), atomically: true, encoding: .utf8)
         print("Previews written to \(out.path)")
         exit(0)
-    }
-
-    /// A stand-in window thumbnail for the home window's streaming preview: this Mac's desktop picture.
-    private static func homePreviewSample() -> Data? {
-        guard let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen),
-              let image = NSImage(contentsOf: url), let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
 
     private static func render<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) {

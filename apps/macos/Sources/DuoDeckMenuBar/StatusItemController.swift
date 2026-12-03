@@ -1,71 +1,52 @@
 import AppKit
-import SwiftUI
 import DuoDeckHostCore
 import StreamProtocol
 
 /// One line of the status menu, as data. `MenuBuilder` makes the list, the status item turns it
-/// into NSMenuItems, and the previews hook prints it to menu.txt, so the three cannot disagree.
+/// into standard NSMenuItems, and the previews hook prints it to menu.txt, so the three cannot disagree.
 struct MenuEntry: Equatable {
-    enum Kind: Equatable { case card, item, separator }
+    enum Kind: Equatable { case item, separator }
     enum Action: Equatable {
         case none
-        case allowScreenRecording, allowAccessibility, openPrivacy
-        /// These two are absolute, like the radio items: each sets what the item offered when the
-        /// menu was built (on when it showed unchecked). A device can change the setting while the
-        /// menu is open, which does not rebuild it, and a toggle would then do the opposite of what
-        /// the item shows.
-        case setVirtualDisplay(Bool)
-        case setDirectWireless(Bool)
-        case setSendAudio(Bool)
-        case setMaxFPS(Int), setBitrate(Int), setCaptureScale(CGFloat)
-        case applyPerformanceProfile(DuoDeckStreamingPreset)
-        case toggleLaunchAtLogin
-        case showLog, showSettings, showHome, quit
-        /// Settings on one tab (Remote Access…); the plain `showSettings` stays for ⌘,. (Swift
-        /// allows no second case named `showSettings`.)
+        case allowScreenRecording, allowAccessibility
+        /// Settings… (⌘,): the main window on the tab it was last on.
+        case showSettings
+        /// The main window on one tab (Away from Home, Devices, General).
         case showSettingsTab(SettingsTab)
         /// Pair iPhone or iPad…: a pairing window, or the open one brought forward.
         case showPairing
         /// "‹device› Wants to Pair": the window that shows its code brought forward, else one
         /// opened on the Mac, asked by that device.
         case showPairingRequest(name: String, showing: Bool)
-        /// DuoDeck 0.4 Is Available…: the release's page on GitHub, in the browser (UpdateChecker).
+        /// Download DuoDeck Host 0.4…: the release's page in the browser (UpdateChecker). Nothing
+        /// is downloaded or installed by DuoDeck Host itself.
         case openUpdate(URL)
+        case quit
     }
 
     var kind: Kind
     var title = ""
     var subtitle: String?
-    var checked = false
     var enabled = true
     /// An orange warning in front: something needs the user.
     var attention = false
     /// ⌘ plus this key.
     var key = ""
     var action: Action = .none
-    var children: [MenuEntry] = []
 
     static let separator = MenuEntry(kind: .separator)
 }
 
-/// Launch at login as the menu shows it.
-struct LoginState: Equatable {
-    var available: Bool
-    var on: Bool
-    var needsApproval: Bool
-    var error: String?
-}
-
-/// The status menu, top to bottom. Titles are title case, subtitles sentence case. The controls
-/// mirror the Settings window and only ever set the app's settings.
+/// The status menu, top to bottom (MenuBarMenu): a disabled status line with its subtitle; what
+/// needs attention; a newer version; Pair iPhone or iPad…; Settings…; Quit DuoDeck Host. Standard
+/// items only: titles are title case, subtitles sentence case.
 enum MenuBuilder {
-    /// `update`: a newer release the update check found, and this DuoDeck's version: one item right
-    /// after the card and anything needing attention. The glyph never changes for it: the attention
-    /// glyph means DuoDeck needs the person before it can work, and an update needs nothing.
-    static func entries(presentation p: StatusPresentation, config: HostConfig, login: LoginState,
-                        permissions: PermissionState,
+    /// `update`: a newer release the update check found, and this DuoDeck Host's version: one item
+    /// right after anything needing attention. The glyph never changes for it: the attention glyph
+    /// means DuoDeck Host needs the person before it can work, and an update needs nothing.
+    static func entries(presentation p: StatusPresentation,
                         update: (offer: UpdatePolicy.Offer, running: DuoDeckVersion)? = nil) -> [MenuEntry] {
-        var menu: [MenuEntry] = [MenuEntry(kind: .card, title: p.header)]
+        var menu: [MenuEntry] = [MenuEntry(kind: .item, title: p.header, subtitle: p.subtitle, enabled: false)]
         for a in p.attention {
             let action: MenuEntry.Action = switch a.action {
             case .allowScreenRecording: .allowScreenRecording
@@ -80,59 +61,38 @@ enum MenuBuilder {
                                   attention: true, action: action))
         }
         if let update {
-            menu.append(MenuEntry(kind: .item, title: UpdatePolicy.menuTitle(update.offer),
+            menu.append(MenuEntry(kind: .item, title: "Download DuoDeck Host \(update.offer.version)…",
                                   subtitle: UpdatePolicy.menuSubtitle(running: update.running), action: .openUpdate(update.offer.url)))
         }
         menu.append(.separator)
-        if p.remoteAccessNote != nil {
-            menu.append(MenuEntry(kind: .item, title: "Pair iPhone or iPad…",
-                                  enabled: p.canPair, action: .showPairing))
-        }
-        menu.append(MenuEntry(kind: .item, title: "Devices…", action: .showSettingsTab(.devices)))
-        menu.append(.separator)
-
-        menu.append(MenuEntry(kind: .item, title: "Open DuoDeck", key: "0", action: .showHome))
+        menu.append(MenuEntry(kind: .item, title: "Pair iPhone or iPad…", enabled: p.canPair, action: .showPairing))
+        menu.append(MenuEntry(kind: .item, title: "Settings…", key: ",", action: .showSettings))
         menu.append(.separator)
         menu.append(MenuEntry(kind: .item, title: "Quit DuoDeck Host", key: "q", action: .quit))
         return menu
     }
 
     /// The live menu for `model` as it would open now (the status item's rebuild, and
-    /// -DuoDeckPrintMenuAfter): its presentation, settings, login item, permissions and any update the
-    /// check found.
+    /// -DuoDeckPrintMenuAfter): its presentation and any update the check found.
     @MainActor
     static func entries(for model: AppModel) -> [MenuEntry] {
-        let login = LoginState(available: model.loginItem.available, on: model.loginItem.isOn,
-                               needsApproval: model.loginItem.needsApproval, error: model.loginItem.error)
-        let permissions = PermissionState(screenRecording: model.permissions.screenRecording,
-                                          accessibility: model.permissions.accessibility)
         let update = model.updates.offer.flatMap { offer in model.updates.runningVersion.map { (offer: offer, running: $0) } }
-        return entries(presentation: model.presentation, config: model.settings.config, login: login, permissions: permissions,
-                       update: update)
+        return entries(presentation: model.presentation, update: update)
     }
 
-    /// The menu as text, for the previews: "✓" checked, "⚠" attention, "(off)" disabled.
-    static func dump(_ entries: [MenuEntry], card: StatusPresentation? = nil, indent: String = "") -> String {
+    /// The menu as text, for the previews: "⚠" attention, "(off)" disabled.
+    static func dump(_ entries: [MenuEntry]) -> String {
         var out = ""
         for e in entries {
             switch e.kind {
             case .separator:
-                out += indent + "────────\n"
-            case .card:
-                guard let p = card else { out += indent + "[card]\n"; continue }
-                out += indent + "[card] \(p.header)\n"
-                if let s = p.subtitle { out += indent + "       \(s)\n" }
-                for row in [p.source].compactMap({ $0 }) + p.devices {
-                    out += indent + "       · \(row.title)\(row.detail.map { " — \($0)" } ?? "")\n"
-                }
+                out += "────────\n"
             case .item:
-                let mark = e.attention ? "⚠ " : (e.checked ? "✓ " : "  ")
-                var line = indent + mark + e.title
+                var line = (e.attention ? "⚠ " : "  ") + e.title
                 if !e.key.isEmpty { line += "  ⌘" + e.key.uppercased() }
                 if !e.enabled { line += "  (off)" }
                 if let s = e.subtitle { line += "  — \(s)" }
-                out += line + (e.children.isEmpty ? "\n" : " ▸\n")
-                if !e.children.isEmpty { out += dump(e.children, indent: indent + "    ") }
+                out += line + "\n"
             }
         }
         return out
@@ -140,8 +100,7 @@ enum MenuBuilder {
 }
 
 /// The menu bar item and its menu. The menu is rebuilt each time it opens (permissions and the
-/// login item re-read first), and the status card inside it follows the host live while it is
-/// open. Every control only sets `model.settings.config`, the one path to the coordinator.
+/// login item re-read first) from standard items.
 ///
 /// Its actions are AppKit target/action, the one safe place to start what may run a modal loop
 /// (NSApp.terminate): see AppDelegate.
@@ -150,9 +109,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let item: NSStatusItem
     private let menu = NSMenu()
     private let model: AppModel
-    private let card: NSHostingView<LiveStatusCard>
     private var glyph: StatusGlyph.State?
-    private var menuOpen = false
 
     private static let attentionImage: NSImage? = {
         let config = NSImage.SymbolConfiguration(paletteColors: [.systemOrange])
@@ -164,7 +121,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     init(model: AppModel) {
         self.model = model
-        card = NSHostingView(rootView: LiveStatusCard(model: model))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         item.autosaveName = "DuoDeckHostStatusItem"
@@ -183,8 +139,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         button.toolTip = p.tooltip
         button.setAccessibilityLabel(p.accessibilityLabel)
-        // A device joining while the menu is open makes the card taller.
-        if menuOpen { card.frame.size = card.fittingSize }
     }
 
     // MARK: NSMenuDelegate
@@ -200,9 +154,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         rebuild()
     }
 
-    func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
-    func menuDidClose(_ menu: NSMenu) { menuOpen = false }
-
     private func rebuild() {
         menu.removeAllItems()
         for entry in MenuBuilder.entries(for: model) {
@@ -214,27 +165,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         switch e.kind {
         case .separator:
             return .separator()
-        case .card:
-            let cardItem = NSMenuItem()
-            card.frame = NSRect(origin: .zero, size: card.fittingSize)
-            cardItem.view = card
-            return cardItem
         case .item:
             let menuItem = NSMenuItem(title: e.title, action: e.action == .none ? nil : #selector(menuAction(_:)), keyEquivalent: e.key)
             menuItem.target = self
             menuItem.representedObject = e.action
-            menuItem.state = e.checked ? NSControl.StateValue.on : .off
             menuItem.isEnabled = e.enabled
             if let subtitle = e.subtitle {
                 if #available(macOS 14.4, *) { menuItem.subtitle = subtitle } else { menuItem.toolTip = subtitle }
             }
             if e.attention { menuItem.image = Self.attentionImage }
-            if !e.children.isEmpty {
-                let submenu = NSMenu(title: e.title)
-                submenu.autoenablesItems = false
-                for child in e.children { submenu.addItem(makeItem(child)) }
-                menuItem.submenu = submenu
-            }
             return menuItem
         }
     }
@@ -245,19 +184,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .none: break
         case .allowScreenRecording: model.permissions.requestScreenRecording()
         case .allowAccessibility: model.permissions.requestAccessibility()
-        case .openPrivacy: model.permissions.openPrivacyPane()
-        case .setVirtualDisplay(let on): model.settings.config.virtualDisplay = on
-        case .setDirectWireless(let on): model.settings.config.directWireless = on
-        case .setSendAudio(let on): model.settings.config.sendAudio = on
-        case .setMaxFPS(let fps): model.settings.config.maxFPS = fps
-        case .setBitrate(let bitrate): model.settings.config.bitrate = bitrate
-        case .setCaptureScale(let scale): model.settings.config.captureScale = scale
-        case .applyPerformanceProfile(let preset):
-            model.settings.config = preset.applying(to: model.settings.config)
-        case .toggleLaunchAtLogin: model.loginItem.set(!model.loginItem.isOn)
-        case .showLog: model.showLog?()
         case .showSettings: model.showSettings?(nil)
-        case .showHome: model.showHome?()
         case .showSettingsTab(let tab): model.showSettings?(tab)
         case .showPairing: model.pairDevice()
         case .showPairingRequest(let name, let showing): model.showPairingRequest(name: name, showing: showing)

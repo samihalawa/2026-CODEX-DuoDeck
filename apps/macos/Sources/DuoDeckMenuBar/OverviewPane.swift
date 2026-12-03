@@ -3,16 +3,9 @@ import SwiftUI
 import DuoDeckHostCore
 import StreamProtocol
 
-/// The everyday controls: host state, one setup action, login, clipboard, and updates.
+/// Settings › General (HostSettingsWindow): Set Up until a device has paired, then one status row;
+/// Open at login and Share clipboard; Account; Updates.
 struct GeneralPane: View {
-    /// The four features DuoDeck Pro names, by the entitlement's keys (the website's and the iPhone's).
-    static let proFeatures: [(key: String, title: String, symbol: String)] = [
-        ("remote_access", "Remote Access", "globe"),
-        ("virtual_display", "Virtual Display", "display"),
-        ("audio_streaming", "Audio Streaming", "speaker.wave.2"),
-        ("cloud_device_sync", "Auto Mac Sync", "arrow.triangle.2.circlepath"),
-    ]
-
     let model: AppModel
     @Bindable var settings: HostSettings
     var previewUpdates: UpdatePolicy.Pane?
@@ -20,134 +13,233 @@ struct GeneralPane: View {
     var previewFirewall: FirewallRule.Verdict?
     var previewPresentation: StatusPresentation?
     var previewAllPermissionsGranted: Bool?
+    /// The previews: whether a device has paired, instead of the host's trust list.
+    var previewHasPaired: Bool?
 
     private var presentation: StatusPresentation { previewPresentation ?? model.presentation }
-    private var allPermissionsGranted: Bool { previewAllPermissionsGranted ?? model.permissions.allGranted }
-
-    @State private var showConnectionDetails = false
-    @State private var showUpdates = false
-
-    /// Setup and firewall have dedicated controls below; other real issues remain visible.
-    private var attention: [StatusPresentation.Attention] {
-        presentation.attention.filter {
-            switch $0.action {
-            case .allowScreenRecording, .allowAccessibility, .showGeneral: false
-            default: true
-            }
-        }
+    private var screenRecording: Bool { previewAllPermissionsGranted ?? model.permissions.screenRecording }
+    private var accessibility: Bool { previewAllPermissionsGranted ?? model.permissions.accessibility }
+    private var hasPaired: Bool {
+        previewHasPaired ?? !(model.coordinator?.status.snapshot.remote?.paired.isEmpty ?? true)
     }
-
-    private func review(_ action: StatusPresentation.Attention.Action) {
-        switch action {
-        case .showRemoteAccess: model.showSettings?(.remoteAccess)
-        case .showDevices: model.showSettings?(.devices)
-        case .pairingRequest(let name, let showing): model.showPairingRequest(name: name, showing: showing)
-        case .allowScreenRecording, .allowAccessibility: model.showSettings?(.permissions)
-        case .showGeneral: model.showSettings?(.general)
-        case .none: break
-        }
+    private var firewall: FirewallRule.Verdict? {
+        guard let verdict = previewFirewall ?? model.coordinator?.status.snapshot.firewall, verdict.blocksDevices else { return nil }
+        return verdict
     }
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent {
-                    Image(systemName: DuoDeckHostStyle.statusSymbol(presentation.glyph))
-                        .foregroundStyle(DuoDeckHostStyle.statusColor(presentation.glyph))
-                } label: {
-                    Text(presentation.header).fontWeight(.medium)
-                    Text(presentation.subtitle ?? "Open DuoDeck on your iPhone or iPad to connect.")
-                }
-                ForEach(attention) { item in
-                    LabeledContent {
-                        if item.action != .none {
-                            Button("Review…") { review(item.action) }
-                                .accessibilityLabel("Review \(item.title)")
-                        }
-                    } label: {
-                        Label(item.title, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(DuoDeckHostStyle.warn)
-                        Text(item.subtitle)
-                    }
-                }
-                if let source = presentation.source { DuoDeckStatusRow(row: source, showDetails: false) }
-                ForEach(presentation.devices) { DuoDeckStatusRow(row: $0, showDetails: false) }
-                HStack(spacing: 10) {
-                    if !allPermissionsGranted {
-                        Button("Finish Setup…") { model.showSettings?(.permissions) }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button("Pair iPhone or iPad…") { model.pairDevice() }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!presentation.canPair)
-                            .keyboardShortcut("p", modifiers: [.command, .shift])
-                    }
-                    Spacer()
-                    Button("Devices…") { model.showSettings?(.devices) }
-                }
-                if presentation.source != nil || !presentation.devices.isEmpty {
-                    DisclosureGroup("Connection details", isExpanded: $showConnectionDetails) {
-                        if let source = presentation.source { DuoDeckStatusRow(row: source) }
-                        ForEach(presentation.devices) { DuoDeckStatusRow(row: $0) }
-                    }
-                }
-            } header: {
-                Text(presentation.advertisedName ?? "This Mac")
-            }
+            if hasPaired { status } else { setUp }
 
-            if let firewall = previewFirewall ?? model.coordinator?.status.snapshot.firewall, firewall.blocksDevices {
-                FirewallSection(verdict: firewall)
+            Section {
+                Toggle("Open at login", isOn: Binding(get: { model.loginItem.isOn }, set: { model.loginItem.set($0) }))
+                    .disabled(!model.loginItem.available)
+                if model.loginItem.needsApproval {
+                    LabeledContent("macOS is waiting for your approval.") {
+                        Button("Approve Login Item…") { model.loginItem.openSystemSettings() }
+                    }
+                }
+                if let error = model.loginItem.error {
+                    Text(error).foregroundStyle(.red)
+                }
+                ClipboardRows(shareClipboard: $settings.config.shareClipboard,
+                              access: previewClipboardAccess ?? model.permissions.clipboardAccess,
+                              allow: { model.permissions.allowClipboard() })
             }
 
             AccountSectionMac(model: model)
 
-            // What the plan covers, each with the plan badge. A list: it gates nothing.
-            Section {
-                ForEach(Self.proFeatures, id: \.key) { feature in
-                    LabeledContent {
-                        PlanBadge(pro: model.account?.hasFeature(feature.key) ?? false, feature: true)
-                    } label: {
-                        Label(feature.title, systemImage: feature.symbol)
-                    }
-                }
-            } header: {
-                Text("DuoDeck Pro")
-            } footer: {
-                Text("Pairing, streaming on your network and control are free and need no account.")
-                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
+            if let preview = previewUpdates {
+                UpdatesSection(pane: preview, automatic: .constant(true))
+            } else {
+                UpdatesSection(pane: model.updates.pane, offered: model.updates.offer.map { "\($0.version)" },
+                               automatic: $settings.updateCheck,
+                               actions: UpdatesSection.Actions(checkNow: { model.updates.checkNow() },
+                                                               openRelease: { NSWorkspace.shared.open($0) }))
             }
+        }
+    }
 
-            Section {
-                Toggle("Launch at login", isOn: Binding(get: { model.loginItem.isOn }, set: { model.loginItem.set($0) }))
-                    .disabled(!model.loginItem.available)
-                if model.loginItem.needsApproval {
-                    Button("Approve Login Item…") { model.loginItem.openSystemSettings() }
+    // MARK: Set Up
+
+    /// Until the first device has paired: the two permissions and pairing, one prominent button at a
+    /// time, the next step's. Each row turns to Allowed by itself (the pane re-reads permissions).
+    private var setUp: some View {
+        let next: Int = !screenRecording ? 0 : !accessibility ? 1 : 2
+        return Section {
+            SetUpRow(title: "Screen Recording", detail: "Shows your windows on your iPhone or iPad.",
+                     done: screenRecording, button: "Allow…", prominent: next == 0) {
+                model.permissions.requestScreenRecording()
+            }
+            SetUpRow(title: "Accessibility", detail: "Lets your taps and typing reach this Mac.",
+                     done: accessibility, button: "Allow…", prominent: next == 1) {
+                model.permissions.requestAccessibility()
+            }
+            LabeledContent {
+                if next == 2 {
+                    Button("Pair iPhone or iPad…") { model.pairDevice() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!presentation.canPair)
+                        .keyboardShortcut("p", modifiers: [.command, .shift])
+                } else {
+                    Button("Pair iPhone or iPad…") { model.pairDevice() }
+                        .disabled(true)
                 }
-                if let error = model.loginItem.error {
-                    Text(error).font(.callout).foregroundStyle(DuoDeckHostStyle.danger)
+            } label: {
+                Text("Pair a device")
+                Text("Open DuoDeck on your iPhone or iPad, tap Add Mac and scan the code.")
+            }
+            if let firewall { FirewallRows(verdict: firewall) }
+            attentionRows
+        } header: {
+            Text("Set Up")
+        }
+    }
+
+    // MARK: Status
+
+    /// After the first pairing: Ready, Streaming to ‹device› (with its route, frames and delay), or
+    /// what is needed with its one button.
+    private var status: some View {
+        Section {
+            LabeledContent {
+                Image(systemName: statusSymbol)
+                    .foregroundStyle(statusColor)
+                    .accessibilityHidden(true)
+            } label: {
+                Text(presentation.header)
+                if let subtitle = presentation.subtitle {
+                    Text(subtitle)
+                } else if presentation.glyph == .idle {
+                    Text("Open DuoDeck on your iPhone or iPad to connect.")
                 }
             }
+            if let source = presentation.source { DuoDeckStatusRow(row: source) }
+            ForEach(presentation.devices) { DuoDeckStatusRow(row: $0) }
+            if let firewall { FirewallRows(verdict: firewall) }
+            attentionRows
+        } header: {
+            Text(presentation.advertisedName ?? "This Mac")
+        }
+    }
 
-            ClipboardSection(shareClipboard: $settings.config.shareClipboard,
-                             access: previewClipboardAccess ?? model.permissions.clipboardAccess,
-                             allow: { model.permissions.allowClipboard() })
-
-            Section {
-                DisclosureGroup("Updates", isExpanded: $showUpdates) {
-                    if let preview = previewUpdates {
-                        UpdatesSection(pane: preview, automatic: .constant(true))
-                    } else {
-                        UpdatesSection(pane: model.updates.pane, automatic: $settings.updateCheck,
-                                       actions: UpdatesSection.Actions(checkNow: { model.updates.checkNow() },
-                                                                       openRelease: { NSWorkspace.shared.open($0) }))
-                    }
+    /// What needs the person, each with its one button; the firewall has its own rows, and in Set
+    /// Up the two permissions are rows of their own.
+    @ViewBuilder private var attentionRows: some View {
+        ForEach(presentation.attention.filter { item in
+            switch item.action {
+            case .showGeneral: false
+            case .allowScreenRecording, .allowAccessibility: hasPaired
+            default: true
+            }
+        }) { item in
+            LabeledContent {
+                if let title = buttonTitle(item.action) {
+                    Button(title) { perform(item.action) }
+                        .accessibilityLabel("\(title) \(item.title)")
                 }
+            } label: {
+                Label(item.title.replacingOccurrences(of: "…", with: ""), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(item.subtitle)
+            }
+        }
+    }
+
+    private func buttonTitle(_ action: StatusPresentation.Attention.Action) -> String? {
+        switch action {
+        case .allowScreenRecording, .allowAccessibility: "Allow…"
+        case .showRemoteAccess, .showDevices: "Review…"
+        case .pairingRequest: "Show Code…"
+        case .showGeneral, .none: nil
+        }
+    }
+
+    private func perform(_ action: StatusPresentation.Attention.Action) {
+        switch action {
+        case .allowScreenRecording: model.permissions.requestScreenRecording()
+        case .allowAccessibility: model.permissions.requestAccessibility()
+        case .showRemoteAccess: model.showSettings?(.remoteAccess)
+        case .showDevices: model.showSettings?(.devices)
+        case .pairingRequest(let name, let showing): model.showPairingRequest(name: name, showing: showing)
+        case .showGeneral, .none: break
+        }
+    }
+
+    private var statusSymbol: String {
+        switch presentation.glyph {
+        case .attention: "exclamationmark.circle.fill"
+        case .streaming, .connected: "checkmark.circle.fill"
+        case .idle: "circle.dotted"
+        }
+    }
+
+    private var statusColor: Color {
+        switch presentation.glyph {
+        case .attention: .orange
+        case .streaming, .connected: .green
+        case .idle: .secondary
+        }
+    }
+}
+
+/// One Set Up step: a checkmark and Allowed once done, else its button (prominent while it is the
+/// next step).
+private struct SetUpRow: View {
+    let title: String
+    let detail: String
+    let done: Bool
+    let button: String
+    let prominent: Bool
+    let action: () -> Void
+
+    var body: some View {
+        LabeledContent {
+            if done {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else if prominent {
+                Button(button, action: action).buttonStyle(.borderedProminent)
+            } else {
+                Button(button, action: action)
+            }
+        } label: {
+            Text(title)
+            Text(detail)
+        }
+    }
+}
+
+/// The stream's source or one device, with its live figures (route, frames, delay).
+struct DuoDeckStatusRow: View {
+    let row: StatusPresentation.Row
+
+    var body: some View {
+        LabeledContent {
+            if let issue = row.issue {
+                Text(issue).foregroundStyle(.orange)
+            }
+        } label: {
+            Label(row.id == "source" ? row.title : shortDeviceName(row.title), systemImage: row.symbol)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let detail = row.detail {
+                Text(detail).monospacedDigit()
             }
         }
     }
 }
 
-/// Shared `"Account"` section matching iPhone (`components/AccountSection`, `A2`, `M3`, `A7`, `A8`, `N6`).
+/// Summary rows hide the standard model suffix ("iPad (iPad14,1)" → "iPad"). Details keep the
+/// complete stored name.
+func shortDeviceName(_ name: String) -> String {
+    name.replacingOccurrences(of: #" \((iPad|iPhone|iPod)[0-9]+,[0-9]+\)$"#, with: "", options: .regularExpression)
+}
+
+/// Settings › General › Account (HostSettingsWindow). Optional: DuoDeck Host works on the network
+/// without an account. Signed out: "Not signed in" with Sign In…. Signed in: name and email with
+/// Switch Account… and Sign Out (asks), the plan, Signed-in devices (count; Show… opens the list,
+/// whose Remove asks) and Delete Account… (asks). Refreshed whenever the tab appears.
 private struct AccountSectionMac: View {
     let model: AppModel
     @State private var confirmSignOut = false
@@ -158,99 +250,112 @@ private struct AccountSectionMac: View {
         Section {
             if let account = model.account {
                 let name = account.user.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let display = name.isEmpty ? account.user.email : name
                 LabeledContent {
-                    PlanBadge(pro: account.isPro)
+                    HStack(spacing: 8) {
+                        Button("Switch Account…") { model.switchAccountOnMac() }
+                            .disabled(model.authWorking || model.authDeleting)
+                        Button("Sign Out") { confirmSignOut = true }
+                            .disabled(model.authDeleting)
+                    }
                 } label: {
-                    HStack(spacing: 10) {
-                        Text(display.first.map { String($0).uppercased() } ?? "M")
-                            .font(.headline)
-                            .foregroundStyle(DuoDeckHostStyle.accent)
-                            .frame(width: 28, height: 28)
-                            .background(DuoDeckHostStyle.accentSoft, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(display)
-                            Text(account.user.email)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    Text(name.isEmpty ? account.user.email : name)
+                    if !name.isEmpty { Text(account.user.email) }
+                }
+                LabeledContent("Plan", value: "Everything is included for now.")
+                LabeledContent("Signed-in devices") {
+                    HStack(spacing: 8) {
+                        Text("\(model.accountDevices.count)").monospacedDigit()
+                        Button("Show…") { showDevices = true }
                     }
                 }
-
-                LabeledContent("Plan", value: account.tierLabel)
-
-                DisclosureGroup("Macs and devices (\(model.accountDevices.count))", isExpanded: $showDevices) {
-                    if model.accountDevices.isEmpty {
-                        Text("No devices registered on this account yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(model.accountDevices) { device in
-                            LabeledContent(device.deviceName) {
-                                HStack(spacing: 8) {
-                                    Text(device.platform.capitalized)
-                                        .foregroundStyle(.secondary)
-                                    Button("Remove", role: .destructive) {
-                                        Task { await model.revokeAccountDevice(device.deviceId) }
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    Button("Refresh") { model.refreshAccount() }
-                        .disabled(model.authWorking || model.authDeleting)
-                    Button("Switch Account…") { model.switchAccountOnMac() }
-                        .disabled(model.authWorking || model.authDeleting)
-                    Spacer()
-                    Button("Sign Out", role: .destructive) { confirmSignOut = true }
-                        .disabled(model.authDeleting)
+                LabeledContent {
                     Button("Delete Account…", role: .destructive) { confirmDelete = true }
                         .disabled(model.authDeleting)
-                }
-                .confirmationDialog("Sign out of DuoDeck on this Mac?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                    Button("Sign Out", role: .destructive) { model.signOutOnMac() }
-                    Button("Cancel", role: .cancel) {}
-                }
-                .confirmationDialog(
-                    "Delete this account? Your plan and synced Macs are removed from every device.",
-                    isPresented: $confirmDelete,
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete Account", role: .destructive) {
-                        Task { await model.deleteAccountOnMac() }
-                    }
-                    Button("Cancel", role: .cancel) {}
+                } label: {
+                    Text("Delete Account")
+                    Text("Deletes your Megawebs account and the Macs it lists on every device.")
                 }
             } else {
                 LabeledContent {
-                    Button(model.authWorking ? "Signing in…" : "Sign in with Megawebs") { model.signInOnMac() }
+                    Button(model.authWorking ? "Signing In…" : "Sign In…") { model.signInOnMac() }
                         .disabled(model.authWorking)
                 } label: {
                     Text("Not signed in")
-                    Text("Sign in to keep your plan and Macs together.")
-                        .foregroundStyle(.secondary)
                 }
-                LabeledContent("Plan", value: "Free")
             }
-
             if let err = model.authError {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(DuoDeckHostStyle.warn)
+                    .foregroundStyle(.orange)
             }
         } header: {
             Text("Account")
         } footer: {
-            if model.account != nil {
-                Text("Deletes your Megawebs account and removes synced Macs from every device.")
-                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
-            } else {
-                Text("Optional. DuoDeck always works over your network without an account.")
-                    .font(.system(size: 11)).foregroundStyle(DuoDeckHostStyle.muted)
+            Footnote("Optional. DuoDeck Host works on your network without an account.")
+        }
+        .task(id: model.account?.user.id) {
+            if model.account != nil { model.refreshAccount() }
+        }
+        .alert("Sign Out of DuoDeck Host?", isPresented: $confirmSignOut) {
+            Button("Sign Out", role: .destructive) { model.signOutOnMac() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("DuoDeck Host keeps working on your network without an account.")
+        }
+        .alert("Delete Your Account?", isPresented: $confirmDelete) {
+            Button("Delete Account", role: .destructive) { Task { await model.deleteAccountOnMac() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your Megawebs account and the Macs it lists are removed from every device.")
+        }
+        .sheet(isPresented: $showDevices) {
+            SignedInDevicesSheet(model: model)
+        }
+    }
+}
+
+/// Signed-in devices: the account's devices, each with Remove (asks), and Done.
+private struct SignedInDevicesSheet: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing: MegawebsDevice?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    if model.accountDevices.isEmpty {
+                        Text("No devices are signed in to this account yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(model.accountDevices) { device in
+                        LabeledContent {
+                            Button("Remove…") { removing = device }
+                        } label: {
+                            Text(device.deviceName)
+                            Text(device.platform.capitalized)
+                        }
+                    }
+                } header: {
+                    Text("Signed-in devices")
+                }
             }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 440, height: 360)
+        .alert(removing.map { "Remove \($0.deviceName)?" } ?? "", isPresented: Binding(get: { removing != nil },
+                                                                                        set: { if !$0 { removing = nil } })) {
+            Button(removing.map { "Remove \($0.deviceName)" } ?? "Remove", role: .destructive) {
+                if let id = removing?.deviceId { Task { await model.revokeAccountDevice(id) } }
+                removing = nil
+            }
+            Button("Cancel", role: .cancel) { removing = nil }
+        } message: {
+            Text("It is signed out of your account. Signing in again adds it back.")
         }
     }
 }

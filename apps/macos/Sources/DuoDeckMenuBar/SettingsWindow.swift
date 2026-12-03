@@ -2,16 +2,18 @@ import AppKit
 import SwiftUI
 import DuoDeckHostCore
 
-/// The Settings window's tabs, in the toolbar's order.
+/// The main window's tabs, in the toolbar's order, and the older routes that open a section of one.
 enum SettingsTab: String, CaseIterable {
-    case general, devices, streaming, advanced, virtualDisplay, permissions, remoteAccess
+    case general, devices, streaming, network, advanced, virtualDisplay, permissions, remoteAccess
 
-    /// The saved raw routes stay stable; older deep links open inside Advanced.
-    static let navigationTabs: [Self] = [.general, .devices, .streaming, .advanced]
+    /// The saved raw routes stay stable; an older route opens the tab that now holds its section.
+    static let navigationTabs: [Self] = [.general, .devices, .streaming, .network, .advanced]
 
     var navigationGroup: Self {
         switch self {
-        case .virtualDisplay, .permissions, .remoteAccess: .advanced
+        case .remoteAccess: .network
+        case .virtualDisplay: .streaming
+        case .permissions: .advanced
         default: self
         }
     }
@@ -21,10 +23,11 @@ enum SettingsTab: String, CaseIterable {
         case .general: "General"
         case .devices: "Devices"
         case .streaming: "Streaming"
+        case .network: "Network"
         case .advanced: "Advanced"
-        case .virtualDisplay: "Virtual Display"
+        case .virtualDisplay: "Display"
         case .permissions: "Permissions"
-        case .remoteAccess: "Remote Access"
+        case .remoteAccess: "Away from Home"
         }
     }
 
@@ -33,6 +36,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: "gearshape"
         case .devices: "ipad.and.iphone"
         case .streaming: "play.rectangle"
+        case .network: "network"
         case .advanced: "slider.horizontal.3"
         case .virtualDisplay: "display"
         case .permissions: "lock.shield"
@@ -41,8 +45,10 @@ enum SettingsTab: String, CaseIterable {
     }
 }
 
-/// DuoDeck's primary window. Its size belongs to the user and survives navigation and reopening.
-/// The existing Settings routes remain the single navigation path for the app, Dock, and menu.
+/// DuoDeck Host's one main window: what launch, the Dock icon, ⌘0 and Settings… (⌘,) show. Its size
+/// belongs to the user and survives navigation and reopening (the autosave name is the one people's
+/// windows were saved under). The Settings routes are the single navigation path for the app, Dock,
+/// and menus.
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let model: AppModel
@@ -55,7 +61,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs = SettingsTabController(model: model)
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.title = "DuoDeck Settings"
+        window.title = "DuoDeck Host"
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = false
         window.tabbingMode = .disallowed
@@ -68,7 +74,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName(Self.frameName)
         refit()
         tabs.onSelect = { [weak self] in
-            self?.window?.title = "DuoDeck Settings"
+            self?.window?.title = "DuoDeck Host"
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -80,7 +86,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func show(tab: SettingsTab?) {
         tabs.select(tab ?? model.settings.settingsTab)
         guard let window else { return }
-        window.title = "DuoDeck Settings"
+        window.title = "DuoDeck Host"
         model.settings.settingsTab = tabs.current
         model.visibleSettingsTab = tabs.current
         refit()
@@ -216,7 +222,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 @MainActor
 final class SettingsTabController: NSTabViewController {
     private let model: AppModel
-    private var lastAdvancedTab: SettingsTab = .advanced
+    /// The route last asked for (an older route names a section inside its tab), until the user
+    /// picks a tab in the toolbar.
+    private var route: SettingsTab?
+    private var selecting = false
     /// Every selection, including programmatic navigation, keeps the app title consistent.
     var onSelect: (() -> Void)?
 
@@ -242,11 +251,14 @@ final class SettingsTabController: NSTabViewController {
     var current: SettingsTab {
         let index = max(0, selectedTabViewItemIndex)
         let group = (tabViewItems[index].identifier as? String).flatMap(SettingsTab.init(rawValue:)) ?? .general
-        return group == .advanced ? lastAdvancedTab : group
+        if let route, route.navigationGroup == group { return route }
+        return group
     }
 
     func select(_ tab: SettingsTab) {
-        if tab.navigationGroup == .advanced { lastAdvancedTab = tab }
+        route = tab
+        selecting = true
+        defer { selecting = false }
         if let index = tabViewItems.firstIndex(where: { ($0.identifier as? String) == tab.navigationGroup.rawValue }) {
             selectedTabViewItemIndex = index
         }
@@ -254,9 +266,10 @@ final class SettingsTabController: NSTabViewController {
 
     /// A tab the user picked. Only while the window is on screen: NSTabViewController also
     /// selects its first tab when `NSWindow(contentViewController:)` loads it, before `show`
-    /// has read the saved tab, and saving that would reopen Settings on General every launch.
+    /// has read the saved tab, and saving that would reopen the window on General every launch.
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
+        if !selecting { route = nil }
         onSelect?()
         guard view.window?.isVisible == true else { return }
         let tab = current

@@ -3,44 +3,70 @@ import SwiftUI
 import DuoDeckHostCore
 import StreamProtocol
 
-/// Settings › Remote Access, live: the host's remote status (pushed, so nothing polls) and the
-/// app's settings, with the model's actions.
-struct LiveRemoteAccessPane: View {
+/// Settings › Network, live: the host's remote status (pushed, so nothing polls) and the app's
+/// settings, with the model's actions.
+struct LiveNetworkPane: View {
     let model: AppModel
     @Bindable var settings: HostSettings
 
     var body: some View {
-        RemoteAccessPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
-                         remoteAccess: $settings.config.remoteAccess,
-                         internetAccess: $settings.config.internetAccess,
-                         port: settings.config.remotePort,
-                         addressName: settings.remoteAddressName,
-                         actions: RemoteAccessPane.Actions(
-                             setPort: { settings.config.remotePort = $0 },
-                             setAddressName: { settings.remoteAddressName = $0 },
-                             showDevices: { model.showSettings?(.devices) }))
+        NetworkPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
+                    macName: Self.macName(model),
+                    directConnection: $settings.config.directWireless,
+                    remoteAccess: $settings.config.remoteAccess,
+                    awayBitrate: $settings.config.awayBitrate,
+                    internetAccess: $settings.config.internetAccess,
+                    port: settings.config.remotePort,
+                    addressName: settings.remoteAddressName,
+                    route: settings.settingsTab,
+                    portEditRequest: model.portEditRequest,
+                    actions: NetworkPane.Actions(
+                        setPort: { settings.config.remotePort = $0 },
+                        setAddressName: { settings.remoteAddressName = $0 },
+                        showDevices: { model.showSettings?(.devices) }))
+    }
+
+    /// The name devices see this Mac as on the network.
+    static func macName(_ model: AppModel) -> String {
+        switch (model.coordinator?.status.snapshot ?? HostStatusSnapshot()).network {
+        case .advertising(let name): return name
+        case .notAdvertised: return "Not advertised in test mode"
+        case .failed: return "Unavailable"
+        case .waiting: return "Waiting for the network"
+        case .starting, .registering: return "Registering…"
+        }
     }
 }
 
-/// The Remote Access pane (docs/remote-access-plan.md §6.1): the switch, the Mac's addresses and
-/// its port, how many devices are paired (the list itself is in Settings › Devices,
-/// docs/home-pairing-plan.md §6.2), the internet switch, and sleep. Values in, actions out, so the
-/// previews can draw every state. Errors show inline, never in alerts.
-struct RemoteAccessPane: View {
+/// The Network tab (HostSettingsWindow; docs/remote-access-plan.md §6.1): this Mac's name and Direct
+/// connection; Away from Home with its quality; while it is on, the Mac's addresses and its port; how
+/// many devices are paired (the list itself is in Devices, docs/home-pairing-plan.md §6.2); while it
+/// is on, the internet switch; and Sleep. Away from Home is a pairing feature: it asks for no account.
+/// Values in, actions out, so the previews can draw every state. Problems show in place, never in
+/// alerts.
+struct NetworkPane: View {
     struct Actions {
         var setPort: (Int) -> Void = { _ in }
         var setAddressName: (String) -> Void = { _ in }
-        /// Show Devices…: Settings on the Devices tab.
+        /// Show Devices…: the Devices tab.
         var showDevices: () -> Void = {}
     }
 
     let status: RemoteStatus
+    /// The name devices see this Mac as.
+    var macName = "This Mac"
+    @Binding var directConnection: Bool
     @Binding var remoteAccess: Bool
+    @Binding var awayBitrate: Int
     @Binding var internetAccess: Bool
     /// The configured port (the app's is never 0).
     let port: Int
     /// The address name setting, as saved.
     let addressName: String
+    /// The route the window was opened on: Away from Home scrolls to its section.
+    var route: SettingsTab = .network
+    /// Counts the Pair window's Change Port… clicks: each opens the Port field.
+    var portEditRequest = 0
     let actions: Actions
 
     @State private var editingPort = false
@@ -48,34 +74,92 @@ struct RemoteAccessPane: View {
     @State private var portSaved = false
     @State private var nameText: String?
     @State private var nameProblem: String?
+    @State private var handledPortRequest = 0
 
     private var available: Bool { status.identityProblem == nil }
     private var on: Bool { remoteAccess && available }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Remote access", isOn: $remoteAccess)
-                    .disabled(!available)
-                if let problem = status.identityProblem {
-                    // The system's messages end with a full stop of their own.
-                    let reason = problem.hasSuffix(".") ? String(problem.dropLast()) : problem
-                    Warning("Remote access isn’t available: DuoDeck Host couldn’t use the keychain (\(reason)).")
+        ScrollViewReader { proxy in
+            Form {
+                Section {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Text(macName)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                            // The name is this Mac's own (Sharing settings): DuoDeck Host advertises it as it is.
+                            Button("Rename…") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("This Mac’s name")
+                    }
+                    Toggle(isOn: $directConnection) {
+                        Text("Direct connection")
+                        Text("Devices can find this Mac without Wi-Fi. It can reduce performance when both devices already share Wi-Fi.")
+                    }
                 }
-            } footer: {
-                Footnote("Lets the iPhone and iPad you pair connect to this Mac from other networks: through a VPN such as Tailscale, or through a port you forward on your router. DuoDeck Host turns away every device you haven’t paired, and encrypts everything the paired ones send and receive.")
-            }
-            if on { addresses }
-            pairedDevices
-            if on { internet }
-            Section {
-                LabeledContent {
-                    Button("Open Energy Settings…") { Self.openEnergySettings() }
-                } label: {
-                    Text("Sleep")
-                    Text("This Mac can’t be reached while it’s asleep. While a device is connected from away, DuoDeck Host keeps it from going to sleep by itself.")
+
+                Section {
+                    Toggle("Away from Home", isOn: $remoteAccess)
+                        .disabled(!available)
+                    if let problem = status.identityProblem {
+                        // The system's messages end with a full stop of their own.
+                        let reason = problem.hasSuffix(".") ? String(problem.dropLast()) : problem
+                        Warning("Away from Home isn’t available: DuoDeck Host couldn’t use the keychain (\(reason)).")
+                    }
+                    if on {
+                        Picker("Quality when away", selection: $awayBitrate) {
+                            ForEach(QualityPreset.allCases) { Text(bitrateTitle($0.rawValue)).tag($0.rawValue) }
+                            if QualityPreset(rawValue: awayBitrate) == nil {
+                                Text(bitrateTitle(awayBitrate)).tag(awayBitrate)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Away from Home")
+                } footer: {
+                    Footnote("Lets the iPhone and iPad you pair connect to this Mac from other networks: through a VPN such as Tailscale, or through a port you forward on your router. DuoDeck Host turns away every device you haven’t paired, and encrypts everything the paired ones send and receive.")
+                }
+                .id(SettingsTab.remoteAccess)
+                if on { addresses }
+                pairedDevices
+                if on { internet }
+                Section {
+                    LabeledContent {
+                        Button("Open Energy Settings…") { Self.openEnergySettings() }
+                    } label: {
+                        Text("Sleep")
+                        Text("This Mac can’t be reached while it’s asleep. While a device is connected from away, DuoDeck Host keeps it from going to sleep by itself.")
+                    }
                 }
             }
+            .onAppear {
+                if route == .remoteAccess { proxy.scrollTo(SettingsTab.remoteAccess, anchor: .top) }
+                takePortRequest(proxy)
+            }
+            .onChange(of: route) { _, new in
+                if new == .remoteAccess { proxy.scrollTo(SettingsTab.remoteAccess, anchor: .top) }
+            }
+            .onChange(of: portEditRequest) { _, _ in takePortRequest(proxy) }
+        }
+    }
+
+    /// The Pair window's Change Port…: the Port row in its edit state, scrolled into view (Away from
+    /// Home on; otherwise the switch, where the port is set once it is on).
+    private func takePortRequest(_ proxy: ScrollViewProxy) {
+        guard portEditRequest != handledPortRequest else { return }
+        handledPortRequest = portEditRequest
+        if on {
+            startEditingPort()
+            proxy.scrollTo("port", anchor: .center)
+        } else {
+            proxy.scrollTo(SettingsTab.remoteAccess, anchor: .top)
         }
     }
 
@@ -92,7 +176,7 @@ struct RemoteAccessPane: View {
                     Warning("Port \(p) is in use by another app, so devices can’t reach this Mac remotely. DuoDeck Host tries again every 30 seconds.")
                 }
             case .failed(let error):
-                Warning("Remote access couldn’t start (\(error)). DuoDeck Host tries again every 30 seconds.")
+                Warning("Away from Home couldn’t start (\(error)). DuoDeck Host tries again every 30 seconds.")
             case .off, .listening:
                 EmptyView()
             }
@@ -155,6 +239,7 @@ struct RemoteAccessPane: View {
                     Button("Cancel") { editingPort = false }
                 }
             }
+            .id("port")
             if let problem {
                 if problem.blocks { Warning(problem.message) } else { Text(problem.message).foregroundStyle(.secondary) }
             }
@@ -165,6 +250,7 @@ struct RemoteAccessPane: View {
                     Button("Change…") { startEditingPort() }
                 }
             }
+            .id("port")
             if portSaved {
                 Text("Paired devices learn the new port the next time they connect at home.").foregroundStyle(.secondary)
             }
@@ -212,7 +298,7 @@ struct RemoteAccessPane: View {
                 }
             }
         } footer: {
-            Footnote("The devices you pair in Devices can connect from afar while Remote Access is on.")
+            Footnote("The devices you pair in Devices can connect from afar while Away from Home is on.")
         }
     }
 

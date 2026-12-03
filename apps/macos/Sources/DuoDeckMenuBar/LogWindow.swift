@@ -53,11 +53,12 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         statsBox.action = #selector(toggleStats(_:))
         statsBox.state = settings.logShowsStats ? .on : .off
         let clear = NSButton(title: "Clear", target: self, action: #selector(clear(_:)))
-        let reveal = NSButton(title: "Reveal Log File", target: self, action: #selector(revealFile(_:)))
+        let copy = NSButton(title: "Copy", target: self, action: #selector(copyVisible(_:)))
+        let reveal = NSButton(title: "Reveal in Finder", target: self, action: #selector(revealFile(_:)))
         reveal.isEnabled = HostLog.shared.fileURL != nil
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let bar = NSStackView(views: [statsBox, spacer, clear, reveal])
+        let bar = NSStackView(views: [statsBox, spacer, clear, copy, reveal])
         bar.orientation = .horizontal
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 10, right: 12)
 
@@ -165,6 +166,12 @@ final class LogWindowController: NSWindowController, NSWindowDelegate {
         clearedSeq = lastSeq
         textView.string = ""
         shownLines = 0
+    }
+
+    /// Copy: the lines the view shows (after Clear, and with or without the per-second stats), as text.
+    @objc private func copyVisible(_ sender: Any?) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(textView.string, forType: .string)
     }
 
     @objc private func revealFile(_ sender: Any?) {

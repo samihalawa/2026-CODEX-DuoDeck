@@ -42,6 +42,7 @@ final class HostSettings {
     enum Key {
         static let maxFPS = "maxFPS", captureScale = "captureScale", bitrate = "bitrate"
         static let awayBitrate = "awayBitrate", awayCaptureScale = "awayCaptureScale"
+        static let awayScaleStandardized = "awayCaptureScaleStandardized"
         static let prioritizeSpeed = "prioritizeSpeed", virtualDisplay = "virtualDisplay", directWireless = "directWireless"
         static let remoteAccess = "remoteAccess", remotePort = "remotePort", internetAccess = "internetAccess"
         static let remoteAddressName = "remoteAddressName", remoteDevicesSeen = "remoteDevicesSeen"
@@ -143,6 +144,14 @@ final class HostSettings {
             // Off: whoever can see this Mac's screen remotely could read a code (PairingWindowSharing).
             Key.showPairingWindowToScreenSharing: false,
         ])
+        // Away sessions stream at Standard: the window has no away resolution any more, so a Retina
+        // value an earlier version stored goes back to Standard, once.
+        if !defaults.bool(forKey: Key.awayScaleStandardized) {
+            if defaults.object(forKey: Key.awayCaptureScale) != nil, defaults.double(forKey: Key.awayCaptureScale) > 1 {
+                defaults.set(1.0, forKey: Key.awayCaptureScale)
+            }
+            defaults.set(true, forKey: Key.awayScaleStandardized)
+        }
         config = HostConfig(maxFPS: defaults.integer(forKey: Key.maxFPS),
                             captureScale: CGFloat(defaults.double(forKey: Key.captureScale)),
                             bitrate: defaults.integer(forKey: Key.bitrate),

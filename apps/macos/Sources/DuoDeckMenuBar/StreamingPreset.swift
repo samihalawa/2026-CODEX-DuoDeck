@@ -2,7 +2,7 @@ import Foundation
 import DuoDeckHostCore
 import StreamProtocol
 
-/// User-facing profiles shared by the overview, menu, and streaming preferences.
+/// The Quality presets of Settings › Streaming.
 /// Applying a profile publishes one config change, avoiding several stream restarts.
 enum DuoDeckStreamingPreset: String, CaseIterable, Identifiable {
     case smooth, balanced, crisp
@@ -13,14 +13,6 @@ enum DuoDeckStreamingPreset: String, CaseIterable, Identifiable {
         case .smooth: "Smooth"
         case .balanced: "Balanced"
         case .crisp: "Crisp"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .smooth: "hare"
-        case .balanced: "slider.horizontal.3"
-        case .crisp: "viewfinder"
         }
     }
 

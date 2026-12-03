@@ -28,6 +28,8 @@ final class AppModel {
     /// The Settings tab on screen, nil while Settings is closed: the panes that poll run only
     /// while theirs is visible.
     var visibleSettingsTab: SettingsTab?
+    /// Counts the Pair window's Change Port… clicks: the Network tab's Port row opens its field for each.
+    var portEditRequest = 0
     /// The last Require pairing change the identity store did not keep, for the Devices pane.
     private(set) var requirePairingProblem: RequirePairingProblem?
 
@@ -37,7 +39,6 @@ final class AppModel {
     private(set) var authWorking = false
     private(set) var authDeleting = false
     private(set) var authError: String?
-    var isPro: Bool { account?.isPro ?? false }
     @ObservationIgnored private var authPresentationProvider: MacAuthPresentationProvider?
     private static let authKeychainService = "com.agentsai.duodeck.host.megawebs-auth"
 
@@ -63,7 +64,6 @@ final class AppModel {
     /// Wired by the app delegate: the status item's glyph and tooltip, and the windows.
     @ObservationIgnored var onPresentation: ((StatusPresentation) -> Void)?
     @ObservationIgnored var showSettings: ((SettingsTab?) -> Void)?
-    @ObservationIgnored var showHome: (() -> Void)?
     @ObservationIgnored var showLog: (() -> Void)?
     /// Shows the pairing window with this offer (or brings it forward with the same code).
     @ObservationIgnored var showPairing: ((RemoteAccess.PairingOffer) -> Void)?
@@ -439,7 +439,7 @@ final class AppModel {
     private func onboardIfNeeded() {
         permissions.refresh()
         guard !synthetic, !permissions.allGranted, !settings.permissionsOnboardingDismissed else { return }
-        showSettings?(.permissions)
+        showSettings?(.general)
     }
 
     // MARK: Megawebs Account & Automatic iPhone -> Mac Sync

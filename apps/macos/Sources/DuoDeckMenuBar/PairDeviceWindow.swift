@@ -100,7 +100,7 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// The window's content, live: the offer, the host's remote status, the Remote Access setting.
+/// The window's content, live: the offer, the host's remote status, the Away from Home setting.
 private struct LivePairDeviceView: View {
     let model: AppModel
     let state: PairingWindowState
@@ -112,9 +112,12 @@ private struct LivePairDeviceView: View {
             PairDeviceView(offer: offer, status: status, remoteAccess: model.settings.config.remoteAccess,
                            actions: PairDeviceView.Actions(turnOn: { model.turnOnRemoteAccess() },
                                                            newCode: { model.pairDevice() },
-                                                           changePort: { model.showSettings?(.remoteAccess) },
+                                                           changePort: {
+                                                               model.portEditRequest += 1
+                                                               model.showSettings?(.remoteAccess)
+                                                           },
                                                            close: close))
-                // Remote Access turned off (or the pane's Cancel) closed the pairing: so does the window.
+                // Away from Home turned off (or the pane's Cancel) closed the pairing: so does the window.
                 .onChange(of: status.pairing) { _, pairing in
                     if pairing == .closed { close() }
                 }
@@ -124,7 +127,7 @@ private struct LivePairDeviceView: View {
 
 /// The QR code, the typed path's address and code, and the state of this pairing. Values in,
 /// actions out, so the previews can draw every state. A window a device opened (`offer.byDevice`)
-/// says who asked and from where, and has no Address row and no Remote Access line: the device
+/// says who asked and from where, and has no other-network disclosure: the device
 /// pairs at the door it asked on, and the window is the home door's alone.
 struct PairDeviceView: View {
     struct Actions {
@@ -158,7 +161,7 @@ struct PairDeviceView: View {
             if offer.byDevice { return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom) }
             switch status.listener {
             case .portInUse(let p): return .doorDown("Can’t pair while port \(p) is in use.")
-            case .failed: return .doorDown("Can’t pair: remote access couldn’t start. DuoDeck Host tries again every 30 seconds.")
+            case .failed: return .doorDown("Can’t pair: Away from Home couldn’t start. DuoDeck Host tries again every 30 seconds.")
             case .off, .listening: return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom)
             }
         case .paired(let name): return .paired(name)
@@ -180,44 +183,55 @@ struct PairDeviceView: View {
         }
     }
 
+    @State private var otherNetwork = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Pair iPhone or iPad")
-                .font(.title3.weight(.semibold))
-                .padding(.bottom, 2)
-            if offer.byDevice {
-                // The name went through SafeText in the host, as every device-supplied name does.
-                Text(Self.askedLine(offer))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Scan this code, or choose Enter code and type it.")
-                    .fixedSize(horizontal: false, vertical: true)
+            if case .paired(let name) = phase {
+                // Paired: a checkmark, who, and one prominent Done; the window closes itself in 3 s.
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                    Text("\(shortDeviceName(name)) is paired")
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
             } else {
-                if let who = offer.requestedBy {
-                    Text("\(who) asked to pair.")
+                if offer.byDevice {
+                    // The name went through SafeText in the host, as every device-supplied name does.
+                    Text(Self.askedLine(offer))
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("Scan this code, or choose Enter Code and type it.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let who = offer.requestedBy {
+                        Text("\(who) asked to pair.")
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("In DuoDeck on your iPhone or iPad, tap Add Mac and scan this code.")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("On your iPhone or iPad, open DuoDeck, tap Add Mac, then scan this code.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            QRCodeView(text: offer.url, spent: isSpent)
-                .opacity(isWaiting || isSpent ? 1 : 0.2)
-                .frame(maxWidth: .infinity)
-            lower
-            if !remoteAccess, !offer.byDevice {
-                Text("Remote Access is off. Paired devices can connect away from home once you turn it on.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                QRCodeView(text: offer.url, spent: isSpent)
+                    .opacity(isWaiting || isSpent ? 1 : 0.2)
+                    .frame(maxWidth: .infinity)
+                lower
+                if !offer.byDevice { anotherNetwork }
             }
             buttons
         }
         .padding(20)
         .frame(width: 440)
+        .onAppear { if case .doorDown = phase { otherNetwork = true } }
+        .onChange(of: phase) { _, new in if case .doorDown = new { otherNetwork = true } }
         .task(id: phase) {
-            // Paired: closes itself after 3 s, unless the Turn On line still has something to say
-            // (never on a window a device opened, which has no such line).
-            guard case .paired = phase, remoteAccess || offer.byDevice, now == nil else { return }
+            // Paired: closes itself after 3 s (the previews' fixed clock keeps it open).
+            guard case .paired = phase, now == nil else { return }
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { actions.close() }
         }
@@ -227,30 +241,48 @@ struct PairDeviceView: View {
 
     @ViewBuilder private var lower: some View {
         switch phase {
-        case .waiting(let triesLeft, let wrongFrom) where offer.byDevice:
-            VStack(alignment: .leading, spacing: 10) {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Code").foregroundStyle(.secondary)
-                        Text(offer.groupedCode)
-                            .font(.system(size: 22, weight: .medium, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
+        case .waiting(let triesLeft, let wrongFrom):
+            VStack(alignment: .center, spacing: 8) {
+                Text(offer.groupedCode)
+                    .font(.title2.monospaced())
+                    .textSelection(.enabled)
+                    .accessibilityLabel("Code \(offer.groupedCode)")
                 countdown
+            }
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 8) {
                 if let wrongFrom {
                     Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(DuoDeckHostStyle.warn)
+                        .foregroundStyle(.orange)
                 }
                 Text("A paired device can see and control this Mac.")
                     .foregroundStyle(.secondary)
-                Text("Didn’t ask for this? Click Cancel.")
-                    .foregroundStyle(.secondary)
+                if offer.byDevice {
+                    Text("Didn’t ask for this? Click Cancel.")
+                        .foregroundStyle(.secondary)
+                }
             }
-        case .waiting(let triesLeft, let wrongFrom):
-            VStack(alignment: .leading, spacing: 10) {
-                Text("To enter it manually, choose Enter code and type:")
+        case .paired:
+            EmptyView()
+        case .stopped:
+            Text("Pairing stopped after \(5) wrong codes.")
+        case .expired:
+            Text("This code expired.")
+        case .closed:
+            Text("This code no longer works.")
+        case .doorDown(let text):
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+    }
+
+    /// Pairing from another network: this Mac's address and port to type on the device (Add Mac ›
+    /// Enter Code › Mac on Another Network), with Change Port…; or, with Away from Home off, that
+    /// it is off and Turn On Away from Home.
+    private var anotherNetwork: some View {
+        DisclosureGroup("Pairing from another network", isExpanded: $otherNetwork) {
+            if remoteAccess {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 6) {
                     GridRow {
                         Text("Address").foregroundStyle(.secondary)
@@ -269,32 +301,22 @@ struct PairDeviceView: View {
                         }
                     }
                     GridRow {
-                        Text("Code").foregroundStyle(.secondary)
-                        Text(offer.groupedCode)
-                            .font(.system(size: 22, weight: .medium, design: .monospaced))
-                            .textSelection(.enabled)
+                        Text("Port").foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Text(String(offer.port)).monospacedDigit().textSelection(.enabled)
+                            Button("Change Port…", action: actions.changePort)
+                        }
                     }
                 }
-                countdown
-                if let wrongFrom {
-                    Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(DuoDeckHostStyle.warn)
+                .padding(.top, 6)
+            } else {
+                HStack {
+                    Text("Away from Home is off.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Turn On Away from Home", action: actions.turnOn)
                 }
-                Text("A paired device can see and control this Mac.")
-                    .foregroundStyle(.secondary)
+                .padding(.top, 6)
             }
-        case .paired(let name):
-            Label("Paired with \(name).", systemImage: "checkmark.circle.fill")
-        case .stopped:
-            Text("Pairing stopped after \(5) wrong codes.")
-        case .expired:
-            Text("This code expired.")
-        case .closed:
-            Text("This code no longer works.")
-        case .doorDown(let text):
-            Label(text, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(DuoDeckHostStyle.warn)
         }
     }
 
@@ -334,26 +356,20 @@ struct PairDeviceView: View {
     private var buttons: some View {
         HStack {
             Spacer()
-            if !remoteAccess, !offer.byDevice {
-                Button("Turn On Remote Access", action: actions.turnOn)
-            }
             switch phase {
-            case .waiting, .closed:
+            case .waiting, .closed, .doorDown:
                 Button("Cancel", action: actions.close)
                     .keyboardShortcut(.cancelAction)
             case .paired:
                 Button("Done", action: actions.close)
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             case .stopped, .expired:
                 Button("Cancel", action: actions.close)
                     .keyboardShortcut(.cancelAction)
                 Button("New Code", action: actions.newCode)
-                    .prominent()
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-            case .doorDown:
-                Button("Cancel", action: actions.close)
-                    .keyboardShortcut(.cancelAction)
-                Button("Change Port…", action: actions.changePort)
             }
         }
     }

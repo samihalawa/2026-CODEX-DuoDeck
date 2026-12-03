@@ -39,15 +39,10 @@ struct StatusPresentation: Equatable {
     var source: Row?
     var devices: [Row]
     var attention: [Attention]
-    /// Under the menu's Virtual Display item.
-    var virtualDisplayNote: String
     var tooltip: String
     var accessibilityLabel: String
     /// The name devices see this Mac as, once Bonjour has registered it.
     var advertisedName: String?
-    /// Under the menu's Remote Access… item: "Off", "On · Tailscale"… Nil on a host without
-    /// remote access (no item then).
-    var remoteAccessNote: String?
     /// Pair iPhone or iPad… can open a pairing window (the Mac has an identity).
     var canPair = false
     /// Every connected device is away from home, so the away quality is the target: the menu's
@@ -93,7 +88,7 @@ enum StatusText {
         }
         let remotePortTaken = remotePortInUse(s.remote)
         if let port = remotePortTaken {
-            attention.append(.init(title: "Remote Access Can’t Start", subtitle: "Port \(port) is in use by another app.",
+            attention.append(.init(title: "Away from Home Can’t Start", subtitle: "Port \(port) is in use by another app.",
                                    action: .showRemoteAccess))
         }
         // Pairing at home (docs/home-pairing-plan.md §6.4).
@@ -136,9 +131,8 @@ enum StatusText {
 
         return StatusPresentation(glyph: glyph, header: header, subtitle: subtitle,
                                   source: sourceRow(s), devices: s.devices.map(deviceRow), attention: attention,
-                                  virtualDisplayNote: virtualDisplayNote(s),
                                   tooltip: "DuoDeck Host — \(header)", accessibilityLabel: "DuoDeck Host, \(header)",
-                                  advertisedName: name, remoteAccessNote: remoteAccessNote(s.remote),
+                                  advertisedName: name,
                                   canPair: s.remote.map { $0.identityProblem == nil } ?? false, away: s.away)
     }
 
@@ -166,29 +160,10 @@ enum StatusText {
         return false
     }
 
-    /// The remote door's port while Remote Access is on and another app holds that port.
+    /// The remote door's port while Away from Home is on and another app holds that port.
     private static func remotePortInUse(_ r: RemoteStatus?) -> Int? {
         guard let r, r.remoteAccess, r.identityProblem == nil, case .portInUse(let port) = r.listener else { return nil }
         return port
-    }
-
-    /// The Remote Access… item's subtitle: "Off", "On · Tailscale", "On · Tailscale and the
-    /// internet", "On · no VPN on this Mac", "Port 7455 is in use" or "Unavailable: the keychain
-    /// couldn’t be used".
-    static func remoteAccessNote(_ r: RemoteStatus?) -> String? {
-        guard let r else { return nil }
-        if r.identityProblem != nil { return "Unavailable: the keychain couldn’t be used" }
-        guard r.remoteAccess else { return "Off" }
-        switch r.listener {
-        case .portInUse(let port): return "Port \(port) is in use"
-        case .failed: return "Couldn’t start; trying again"
-        case .off, .listening: break
-        }
-        var ways: [String] = []
-        for a in r.addresses where a.kind == MacAddress.vpn && !ways.contains(a.via) { ways.append(a.via) }
-        if r.internetAccess { ways.append("the internet") }
-        guard let last = ways.last else { return "On · no VPN on this Mac" }
-        return "On · " + (ways.count == 1 ? last : ways.dropLast().joined(separator: ", ") + " and " + last)
     }
 
     /// The header and its explanation; the first match wins.
@@ -342,12 +317,6 @@ enum StatusText {
     /// One of a device's reported times. Negative is the client's "no sample this second" (-1),
     /// never a time.
     private static func ms(_ v: Int) -> String { v < 0 ? "–" : "\(v) ms" }
-
-    private static func virtualDisplayNote(_ s: HostStatusSnapshot) -> String {
-        if let problem = s.virtualDisplayProblem { return "Unavailable: \(problem)" }
-        if s.virtualDisplayOn, s.stream?.onVirtualDisplay == true { return "The streamed window is on the virtual display" }
-        return "Picked windows leave this screen while they stream"
-    }
 
     /// "Safari — A very long window title that goes on" → "Safari — A very long…that goes on".
     static func middleTruncated(_ text: String, to limit: Int) -> String {
