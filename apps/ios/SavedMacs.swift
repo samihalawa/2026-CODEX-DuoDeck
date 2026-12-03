@@ -50,6 +50,9 @@ struct SavedMac: Codable, Hashable, Identifiable {
     /// asks with any key, the Mac proving itself with its code; the pairing that follows replaces
     /// this record (`replacingNewKey`). Optional, so a record from before it decodes.
     var newKey: Bool?
+    /// The name this device shows for the Mac (Rename in the Macs list), instead of the Mac's own;
+    /// nil for the Mac's own. Never sent to the Mac. Optional, so a record from before it decodes.
+    var displayName: String?
 
     var id: String { macID }
     var fingerprintData: Data? { Base64URL.decode(fingerprint).flatMap { $0.count == 32 ? $0 : nil } }
@@ -116,6 +119,7 @@ enum SavedMacs {
     static func adding(_ mac: SavedMac, to list: [SavedMac]) -> [SavedMac] {
         var mac = mac
         if list.contains(where: { $0.macID == mac.macID && $0.homeTLS == true }) { mac.homeTLS = true }
+        if mac.displayName == nil { mac.displayName = list.first { $0.macID == mac.macID }?.displayName }
         var next = list.filter { $0.macID != mac.macID }
         next.append(mac)
         while next.count > cap {
@@ -144,17 +148,29 @@ enum SavedMacs {
         return next
     }
 
-    /// What each row calls its Mac: the saved name, and "Mac mini (2)" for the second one of that
-    /// name by pairing date.
+    /// What each row calls its Mac: the name given on this device (Rename), else the saved name, and
+    /// "Mac mini (2)" for the second one of that name by pairing date.
     static func displayNames(_ list: [SavedMac]) -> [String: String] {
         var out: [String: String] = [:]
         var seen: [String: Int] = [:]
         for mac in list.sorted(by: { ($0.pairedAt, $0.macID) < ($1.pairedAt, $1.macID) }) {
+            if let given = mac.displayName, !given.isEmpty { out[mac.macID] = given; continue }
             let n = (seen[mac.name] ?? 0) + 1
             seen[mac.name] = n
             out[mac.macID] = n == 1 ? mac.name : "\(mac.name) (\(n))"
         }
         return out
+    }
+
+    /// Rename: `name` as this device shows the Mac `id`, cleaned like a label; nil, blank or the Mac's
+    /// own name clears it. Nil when `id` is not saved or nothing changes.
+    static func renaming(_ id: String, to name: String?, in list: [SavedMac]) -> [SavedMac]? {
+        guard let i = list.firstIndex(where: { $0.macID == id }) else { return nil }
+        let clean = name.map { SafeText.label($0) }.flatMap { $0.isEmpty || $0 == list[i].name ? nil : $0 }
+        guard clean != list[i].displayName else { return nil }
+        var next = list
+        next[i].displayName = clean
+        return next
     }
 
     /// `homeTLS` set on the Macs of `ids`: seen with `p`, or a TLS session at home with them ran

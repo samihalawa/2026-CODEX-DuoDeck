@@ -3,15 +3,12 @@ import AVFoundation
 import VisionKit
 import StreamProtocol
 
-/// The embedded code scanner (docs/remote-access-plan.md §7.7, §7.10): VisionKit's
-/// DataScannerViewController in the card's viewfinder, never a presentation. It reads QR codes; a
-/// duodeck://pair link goes to `onLink`, anything else shows "That’s not a DuoDeck pairing code." under the
-/// viewfinder for 2 s. The person chose to point the camera, so there is no confirmation step.
-/// A link arrives each time the scanner finds the code (again, when a scanner is shown anew with
-/// the code in view) and each time the person taps it; StreamClient.scanned decides what starts.
-///
-/// Where the scanner cannot run (the simulator, a device without the Neural Engine it needs), the
-/// card goes straight to the typed path; with the camera refused it says so, with Open Settings.
+/// The code scanner (CodeScanner component, B13): VisionKit's DataScannerViewController restricted to
+/// QR codes, with the system's own highlight and nothing drawn on top, 4:3 and at most 340 pt wide,
+/// clipped to the 16 pt radius; a 120 pt strip on a short sheet (`short`: the Duo upright, an iPhone on
+/// its side, Pair This iPhone). A duodeck://pair link goes to `onLink`; anything else says "That’s not a
+/// DuoDeck pairing code." under it for 2 s. The person chose to point the camera, so there is no
+/// confirmation step. With the camera refused, Camera Is Off takes its place; Enter Code still works.
 struct CodeScanner: View {
     /// What the viewfinder shows.
     enum Mode: Equatable {
@@ -19,18 +16,19 @@ struct CodeScanner: View {
         case live
         /// A drawn stand-in: the DEBUG harness, whose simulator has no scanner.
         case placeholder
-        /// The camera was refused: the words and Open Settings in the viewfinder's place.
+        /// The camera was refused: Camera Is Off in the viewfinder's place.
         case denied
     }
 
     let mode: Mode
     /// A duodeck://pair link, and whether the person tapped the code rather than the scanner finding it.
     let onLink: (PairLink, _ tapped: Bool) -> Void
-    /// A scan failed and the same code is held: the caption says a tap on it tries again.
+    /// A scan failed and the same code is held: the line under it says a tap on it tries again.
     var retryNeedsTap = false
-    /// The Mac whose code it reads, for the caption and VoiceOver: the home card's names it
-    /// ("Point at the code on Mac mini", docs/home-pairing-plan.md §7.7); nil for "your Mac".
+    /// The Mac whose code it reads, for VoiceOver; nil for "your Mac".
     var mac: String? = nil
+    /// The 120 pt strip instead of the 4:3 viewfinder.
+    var short = false
     @State private var notDuoDeck = false
     @State private var notDuoDeckToken = 0
     /// The camera as this view knows it. DataScannerViewController never asks by itself (it only
@@ -53,65 +51,33 @@ struct CodeScanner: View {
     private var denied: Bool { mode == .denied || (mode == .live && (access == .denied || access == .restricted)) }
 
     var body: some View {
-        let caption = notDuoDeck ? "That’s not a DuoDeck pairing code." : retryNeedsTap ? "Tap the code to try again."
-            : mac.map(DiscoveryPolicy.HomeCopy.viewfinderCaption) ?? "Point at the code on your Mac"
-        return VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                // The viewfinder is dark in both appearances; refused, it is an outlined well.
-                if denied {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(.separator), lineWidth: 1)
-                } else {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black)
+        VStack(spacing: Space.s2) {
+            if denied {
+                ContentUnavailableView {
+                    Label("Camera Is Off", systemImage: "camera")
+                } description: {
+                    Text("Allow the camera in Settings, or enter the code.")
+                } actions: {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .systemGlass(prominent: false)
                 }
-                if denied {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("DuoDeck can’t use the camera. Enter the code instead, or allow the camera in Settings.")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(minHeight: 44)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                } else if mode == .live {
-                    // Not yet asked: the frame alone while the system's question is up.
-                    if access == .authorized {
-                        ScannerRepresentable(onPayload: { handle($0, tapped: $1) })
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    Frame()
-                } else {
-                    Frame()
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 44, weight: .light))
-                        .foregroundStyle(Color.white.opacity(0.7))
-                }
-                if !denied {
-                    // The caption sits inside the viewfinder, at its foot: orange for a wrong code.
-                    VStack {
-                        Spacer(minLength: 0)
-                        HStack(spacing: 4) {
-                            if notDuoDeck { Image(systemName: "exclamationmark.triangle.fill") }
-                            Text(caption)
-                        }
-                        .font(.footnote.weight(notDuoDeck ? .semibold : .regular))
-                        .foregroundStyle(notDuoDeck ? Color.orange : Color.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.58), in: Capsule(style: .continuous))
-                        .padding(12)
-                    }
-                    .accessibilityHidden(!notDuoDeck && !retryNeedsTap)
+            } else {
+                viewfinder
+                    .modifier(ViewfinderShape(short: short))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(mac.map(DiscoveryPolicy.HomeCopy.viewfinderLabel) ?? "Camera. Point it at the code on your Mac.")
+                if notDuoDeck {
+                    Label("That’s not a DuoDeck pairing code.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                } else if retryNeedsTap {
+                    Text("Tap the code to try again.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .accessibilityElement(children: denied ? .contain : .ignore)
-            .accessibilityLabel(denied ? "" : mac.map(DiscoveryPolicy.HomeCopy.viewfinderLabel) ?? "Camera. Point it at the code on your Mac.")
         }
         .task(id: notDuoDeckToken) {
             guard notDuoDeckToken > 0 else { return }
@@ -126,6 +92,22 @@ struct CodeScanner: View {
         }
     }
 
+    @ViewBuilder private var viewfinder: some View {
+        ZStack {
+            Color.black
+            if mode == .live {
+                // Not yet asked: black while the system's question is up.
+                if access == .authorized {
+                    ScannerRepresentable(onPayload: { handle($0, tapped: $1) })
+                }
+            } else {
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.largeTitle)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+    }
+
     private func handle(_ payload: String, tapped: Bool) {
         if case .success(let link) = PairLink.parse(payload) {
             onLink(link, tapped)
@@ -136,24 +118,18 @@ struct CodeScanner: View {
         }
     }
 
-    /// The corner marks that say "a code goes here".
-    private struct Frame: View {
-        var body: some View {
-            GeometryReader { geo in
-                let side = min(geo.size.width, geo.size.height) * 0.62
-                let rect = CGRect(x: (geo.size.width - side) / 2, y: (geo.size.height - side) / 2, width: side, height: side)
-                let arm = side * 0.18
-                Path { p in
-                    for (corner, dx, dy) in [(CGPoint(x: rect.minX, y: rect.minY), 1.0, 1.0), (CGPoint(x: rect.maxX, y: rect.minY), -1.0, 1.0),
-                                             (CGPoint(x: rect.minX, y: rect.maxY), 1.0, -1.0), (CGPoint(x: rect.maxX, y: rect.maxY), -1.0, -1.0)] {
-                        p.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
-                        p.addLine(to: corner)
-                        p.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
-                    }
+    /// 4:3 at most 340 pt wide, or the 120 pt strip; the 16 pt clip (D2: the scanner's radius).
+    private struct ViewfinderShape: ViewModifier {
+        let short: Bool
+        func body(content: Content) -> some View {
+            Group {
+                if short {
+                    content.frame(maxWidth: .infinity).frame(height: 120)
+                } else {
+                    content.aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: 340)
                 }
-                .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             }
-            .allowsHitTesting(false)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 }
