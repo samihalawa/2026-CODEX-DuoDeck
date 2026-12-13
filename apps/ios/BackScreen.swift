@@ -56,9 +56,9 @@ final class BackScreenCamera: @unchecked Sendable {
     static let shared = BackScreenCamera()
 
     private let session = AVCaptureSession()
-    /// A preview layer on the session, never shown: as in DuoMagic, it gives the session a video
-    /// connection, which is what makes iOS count the app as capturing and present the accessory.
-    private lazy var preview: AVCaptureVideoPreviewLayer = AVCaptureVideoPreviewLayer(sessionWithNoConnection: session)
+    /// A preview layer view mounted behind the root view while the app is open, so iOS keeps the
+    /// capture session active and presents the CameraCaptureAccessory on the back screen.
+    @MainActor let previewView = BackScreenPreviewView()
     private let queue = DispatchQueue(label: "DuoDeck.backScreen.camera")
     private var configured = false
     private var wanted = false
@@ -74,8 +74,15 @@ final class BackScreenCamera: @unchecked Sendable {
             }
         }
         guard on else { return }
-        if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
+        let auth = AVCaptureDevice.authorizationStatus(for: .video)
+        if auth == .authorized {
             ensurePreviewAndStart()
+            return
+        }
+        if auth == .denied || auth == .restricted {
+            #if DEBUG
+            print("backscreen: camera access denied")
+            #endif
             return
         }
         Task {
@@ -89,12 +96,21 @@ final class BackScreenCamera: @unchecked Sendable {
         }
     }
 
+    func resumeIfWanted() {
+        queue.async {
+            guard self.wanted else { return }
+            self.start()
+        }
+    }
+
     private func ensurePreviewAndStart() {
         let attachPreview = {
-            if !self.previewAttached {
-                self.preview.session = self.session
-                self.preview.videoGravity = .resizeAspectFill
-                self.previewAttached = true
+            MainActor.assumeIsolated {
+                if !self.previewAttached {
+                    self.previewView.previewLayer.session = self.session
+                    self.previewView.previewLayer.videoGravity = .resizeAspectFill
+                    self.previewAttached = true
+                }
             }
             self.queue.async { self.start() }
         }
@@ -117,10 +133,12 @@ final class BackScreenCamera: @unchecked Sendable {
             session.commitConfiguration()
             configured = true
             // An interruption or an error would otherwise leave the back screen dark.
-            for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.interruptionEndedNotification] {
+            for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.interruptionEndedNotification, AVCaptureSession.wasInterruptedNotification] {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { [weak self] _ in
                     guard let self else { return }
-                    self.queue.async { self.start() }
+                    if name != AVCaptureSession.wasInterruptedNotification {
+                        self.queue.async { self.start() }
+                    }
                 })
             }
         }
@@ -131,6 +149,16 @@ final class BackScreenCamera: @unchecked Sendable {
     }
 }
 
+final class BackScreenPreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+
+private struct BackScreenPreviewHost: UIViewRepresentable {
+    func makeUIView(context: Context) -> BackScreenPreviewView { BackScreenCamera.shared.previewView }
+    func updateUIView(_ uiView: BackScreenPreviewView, context: Context) {}
+}
+
 // MARK: - The scene accessory
 
 /// Presents the back screen's surface and runs the camera exactly while it is wanted.
@@ -139,24 +167,62 @@ struct BackScreenHost: ViewModifier {
     @Environment(\.duoEnvironment) private var duo
     @Environment(\.scenePhase) private var phase
     @AppStorage(BackScreenMode.key) private var raw = BackScreenMode.off.rawValue
+    @State private var onInnerDisplay = false
 
     private var mode: BackScreenMode { BackScreenMode.stored(raw) }
     /// Open on the inner screen with a Mac connected and a mode chosen. Folded shut, DuoDeck itself is
-    /// on the outer screen, so nothing is presented there.
+    /// on the outer screen, so nothing is presented there. Guard against a stale `.closed` / `.unknown`
+    /// hinge event when the window clearly occupies the inner display (669×951 or 951×669 pt, or a
+    /// `.division` reserved region).
+    private var isOpenOnInnerDisplay: Bool {
+        duo.hinge == .partiallyOpen || duo.hinge == .fullyOpen || onInnerDisplay
+    }
     private var wanted: Bool {
-        client.connected && mode != .off && phase != .background
-            && (duo.hinge == .partiallyOpen || duo.hinge == .fullyOpen)
+        client.connected && mode != .off && phase != .background && isOpenOnInnerDisplay
     }
 
     func body(content: Content) -> some View {
         presented(content)
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { updateInnerDisplay(geo) }
+                        .onChange(of: geo.size) { _, _ in updateInnerDisplay(geo) }
+                }
+                .ignoresSafeArea()
+            }
+            .background {
+                BackScreenPreviewHost()
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .onChange(of: wanted, initial: true) { _, on in
                 #if DEBUG
-                print("backscreen: wanted \(on) (mode \(mode.rawValue), hinge \(duo.hinge.rawValue), connected \(client.connected))")
+                print("backscreen: wanted \(on) (mode \(mode.rawValue), hinge \(duo.hinge.rawValue), inner \(onInnerDisplay), connected \(client.connected))")
                 #endif
                 BackScreenCamera.shared.set(running: on)
                 if !on { client.setBackPad(false) }
             }
+            .onChange(of: phase) { _, newPhase in
+                if newPhase == .active, wanted {
+                    BackScreenCamera.shared.resumeIfWanted()
+                }
+            }
+    }
+
+    private func updateInnerDisplay(_ geo: GeometryProxy) {
+        let shortSide = min(geo.size.width, geo.size.height)
+        let longSide = max(geo.size.width, geo.size.height)
+        let hasDivision: Bool
+        if #available(iOS 27.1, *) {
+            hasDivision = geo.reservedRegions(kind: .division, options: .includeInactive).first != nil
+        } else {
+            hasDivision = false
+        }
+        let nowInner = hasDivision || (shortSide >= 600 && longSide >= 800)
+        if nowInner != onInnerDisplay { onInnerDisplay = nowInner }
     }
 
     @ViewBuilder private func presented(_ content: Content) -> some View {
@@ -169,6 +235,9 @@ struct BackScreenHost: ViewModifier {
                     #if DEBUG
                     print("backscreen: accessory available \(available)")
                     #endif
+                    if !available && wanted && phase == .active {
+                        BackScreenCamera.shared.resumeIfWanted()
+                    }
                 }
             }
         } else {

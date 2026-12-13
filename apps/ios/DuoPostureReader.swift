@@ -134,7 +134,10 @@ extension DuoPosture {
         case .reservedRegions:
             if #available(iOS 27.1, *) {
                 let region = geo.reservedRegions(kind: .division, options: .includeInactive).first
-                let hinge = hinge(reported: environment.hinge, regionActive: region?.isActive)
+                var hinge = hinge(reported: environment.hinge, regionActive: region?.isActive)
+                if hinge == .closed, region != nil {
+                    hinge = (region?.isActive == true) ? .partiallyOpen : .fullyOpen
+                }
                 guard hinge != .unknown else { return .unknown }
                 return DuoPosture(hinge: hinge, fold: region?.frame)
             }
