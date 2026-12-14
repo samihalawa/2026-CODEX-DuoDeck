@@ -67,6 +67,11 @@ const app = http.createServer(async (req,res)=>{
   }
   let pathname;
   try{pathname=new URL(req.url || "/", "https://duodeck.megawebs.com").pathname;}catch{res.writeHead(400);res.end();return;}
+  if (pathname === "/blog" || pathname === "/blog/") {
+    res.writeHead(302, { Location: "https://blog.megawebs.com/duodeck/", "Cache-Control": "no-cache" });
+    res.end();
+    return;
+  }
   if(pathname==="/api/downloads"){
     const downloads=await currentDownloads();
     res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"});
