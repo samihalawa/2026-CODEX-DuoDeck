@@ -52,45 +52,66 @@ enum HIDKey {
 // MARK: - Arrangement
 
 /// Where each part of the session goes, from the window's size without the keyboard (so the
-/// keyboard never changes the posture or the column count) and the Duo's hinge.
+/// keyboard never changes the posture or the column count), the Duo's hinge, and `showTrackpadArea`.
 enum SessionArrangement: Equatable {
-    /// One column: picture, bar, deck row, trackpad, key row (iPhone, Duo closed, iPad portrait).
+    /// Full-screen Mac picture with an auto-hiding overlay bar (default for flat open Duo, closed Duo,
+    /// and standard iPhone in both vertical and horizontal orientations).
+    case fullScreen(pad: Bool)
+    /// One column with dedicated trackpad area below: picture, bar, deck row, trackpad, key row.
     case column(pad: Bool)
     /// Bar above the picture; no deck row, key row or trackpad (landscape iPhone, Duo closed rotated).
     case phoneLandscape
     /// Bar above the picture, deck row below; no trackpad (iPad landscape).
     case padLandscape
-    /// The open Duo in landscape: two panes split at `foldX` with a 20 pt gutter.
+    /// The open Duo in landscape with trackpad area enabled: two panes split at `foldX` with a 20 pt gutter.
     case openLandscape(foldX: CGFloat)
-    /// The open Duo upright or half-open: picture above the gutter at `foldY`, controls below.
+    /// The open Duo half-folded upright (L-shape / laptop) or upright with trackpad area: picture above
+    /// the gutter at `foldY`, controls + trackpad below.
     case upright(foldY: CGFloat)
 
     static let foldGutter: CGFloat = 20
 
-    static func of(size: CGSize, posture: DuoPosture) -> SessionArrangement {
+    static func of(size: CGSize, posture: DuoPosture, showTrackpadArea: Bool = false) -> SessionArrangement {
         let info = posture.info(in: size)
         if posture.onInnerDisplay {
-            if size.width > size.height, size.width >= 700 {
-                let band = info.verticalBand ?? DuoPosture.standInFold(size)
-                return .openLandscape(foldX: band.midX)
-            }
-            if size.height > size.width, size.width >= 600 {
+            // L-shape / half-folded upright always places the Mac above the hinge and trackpad + controls below.
+            if posture.hinge == .partiallyOpen, size.height > size.width, size.width >= 600 {
                 let band = info.horizontalBand ?? DuoPosture.standInFold(size)
                 return .upright(foldY: band.midY)
             }
+            if showTrackpadArea {
+                if size.width > size.height, size.width >= 700 {
+                    let band = info.verticalBand ?? DuoPosture.standInFold(size)
+                    return .openLandscape(foldX: band.midX)
+                }
+                if size.height > size.width, size.width >= 600 {
+                    let band = info.horizontalBand ?? DuoPosture.standInFold(size)
+                    return .upright(foldY: band.midY)
+                }
+            }
+            // Flat open (vertical or horizontal) and book horizontal without trackpad area -> full screen!
+            return .fullScreen(pad: false)
         }
         if size.width > size.height {
             return size.height < 560 ? .phoneLandscape : .padLandscape
         }
-        return .column(pad: size.width >= 600)
+        if showTrackpadArea {
+            return .column(pad: size.width >= 600)
+        }
+        return .fullScreen(pad: size.width >= 600)
     }
 
     /// The deck row has a place here (Show Deck Row decides the rest).
-    var hasDeckRow: Bool { self != .phoneLandscape }
+    var hasDeckRow: Bool {
+        switch self {
+        case .phoneLandscape, .fullScreen: return false
+        default: return true
+        }
+    }
     /// The trackpad has a place here.
     var hasTrackpad: Bool {
         switch self {
-        case .phoneLandscape, .padLandscape: return false
+        case .phoneLandscape, .padLandscape, .fullScreen: return false
         default: return true
         }
     }
@@ -102,8 +123,13 @@ enum SessionArrangement: Equatable {
         default: return false
         }
     }
-    /// The bar sits above the picture (and may hide by itself).
-    var barAbovePicture: Bool { self == .phoneLandscape || self == .padLandscape }
+    /// The bar sits above/over the picture (and may hide by itself).
+    var barAbovePicture: Bool {
+        switch self {
+        case .phoneLandscape, .padLandscape, .fullScreen: return true
+        default: return false
+        }
+    }
     var isDuoOpen: Bool {
         switch self {
         case .openLandscape, .upright: return true
@@ -249,9 +275,9 @@ struct MoreMenu: View {
     @ObservedObject var zoom: StreamZoomModel
     let arrangement: SessionArrangement
     let openSettings: () -> Void
-    @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.direct.rawValue
+    @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.trackpad.rawValue
     @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
-    @AppStorage(SessionPreferences.pictureOnly) private var pictureOnly = false
+    @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @Environment(\.duoEnvironment) private var duo
 
     var body: some View {
@@ -284,8 +310,8 @@ struct MoreMenu: View {
                 }
                 .pickerStyle(.menu)
             }
-            if case .column = arrangement, duo.hinge == .unknown {
-                Toggle(isOn: $pictureOnly) { Label("Picture Only", systemImage: "rectangle.portrait") }
+            Toggle(isOn: $showTrackpadArea) {
+                Label("Show Trackpad Area", systemImage: "rectangle.bottomthird.inset.filled")
             }
             Divider()
             Button("Settings…", systemImage: "gearshape", action: openSettings)

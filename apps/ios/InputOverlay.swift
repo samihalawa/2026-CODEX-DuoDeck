@@ -164,8 +164,8 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// The finger pan opened the Mac's scroll (its stroke was the Mac's when it began): its steps and its
     /// end go out. A pan whose stroke the picture took sends nothing at all.
     private var fingerScroll = false
-    /// How finger touches on the picture behave (Direct Touch vs full-screen invisible Trackpad).
-    var trackingMode: ScreenTrackingMode = .direct {
+    /// How finger touches on the picture behave (full-screen invisible Trackpad by default vs Direct Touch).
+    var trackingMode: ScreenTrackingMode = .trackpad {
         didSet {
             guard trackingMode != oldValue else { return }
             updateTrackingModeState()
@@ -1959,7 +1959,7 @@ struct InputOverlay: UIViewRepresentable {
     var onFocusPoint: ((CGPoint) -> Void)? = nil
     var keyboardLift: CGFloat = 0
     var precisionHoldZoomEnabled: Bool = true
-    var trackingMode: ScreenTrackingMode = .direct
+    var trackingMode: ScreenTrackingMode = .trackpad
     var trackpadSensitivity: CGFloat = 1.0
     var pointerFeed: () -> (anchor: CGPoint?, reseeds: Int) = { (nil, 0) }
 

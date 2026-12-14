@@ -7,7 +7,7 @@ import UIKit
 
 /// Pointer & Gestures (PointerGesturesScreen). The hold before zoom is fixed at 0.5 s by the app.
 struct PointerGesturesView: View {
-    @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.direct.rawValue
+    @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.trackpad.rawValue
     @AppStorage(SessionPreferences.pointerSpeed) private var speed = 1.25
     @AppStorage(StreamClient.reverseScrollKey) private var reverseScroll = false
     @AppStorage(SessionPreferences.holdToZoom) private var holdToZoom = true
@@ -81,7 +81,7 @@ struct KeyboardSettingsView: View {
 struct LayoutSettingsView: View {
     @AppStorage(SessionPreferences.showDeckRow) private var showDeckRow = true
     @AppStorage(SessionPreferences.hideBarAutomatically) private var hideBar = SessionPreferences.hideBarAutomaticallyDefault
-    @AppStorage(SessionPreferences.pictureOnly) private var pictureOnly = false
+    @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
     @Environment(\.duoEnvironment) private var duo
 
@@ -90,14 +90,13 @@ struct LayoutSettingsView: View {
     var body: some View {
         List {
             Section {
+                Toggle("Show Trackpad Area", isOn: $showTrackpadArea)
                 Toggle("Show Deck Row", isOn: $showDeckRow)
                 Toggle("Hide Bar Automatically", isOn: $hideBar)
-                if !isDuo {
-                    Toggle("Picture Only", isOn: $pictureOnly)
-                }
             } footer: {
-                Text(isDuo ? "The bar hides only where it sits above the picture."
-                     : "Picture Only hides the controls in portrait so the picture fills the screen.")
+                Text(isDuo
+                     ? "The Mac fills the screen by default. Show Trackpad Area keeps a trackpad below the picture; in L-shape (half-folded upright) it appears automatically."
+                     : "The Mac fills the screen by default. Turn on Show Trackpad Area to keep a dedicated trackpad below the picture.")
             }
             if isDuo {
                 Section {

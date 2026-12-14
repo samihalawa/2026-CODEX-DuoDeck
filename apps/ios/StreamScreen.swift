@@ -55,10 +55,10 @@ struct StreamScreen: View {
     /// The tip owed this session (one per session start).
     @State private var tipIndex: Int? = nil
 
-    @AppStorage(SessionPreferences.tracking) private var trackingRaw = ScreenTrackingMode.direct.rawValue
+    @AppStorage(SessionPreferences.tracking) private var trackingRaw = ScreenTrackingMode.trackpad.rawValue
     @AppStorage(SessionPreferences.pointerSpeed) private var pointerSpeed = 1.25
     @AppStorage(SessionPreferences.holdToZoom) private var holdToZoom = true
-    @AppStorage(SessionPreferences.pictureOnly) private var pictureOnly = false
+    @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @AppStorage(SessionPreferences.hideBarAutomatically) private var hideBarAutomatically = SessionPreferences.hideBarAutomaticallyDefault
     @AppStorage(SessionPreferences.showDeckRow) private var showDeckRow = true
     @AppStorage(SessionPreferences.keyRow) private var keyRowOn = true
@@ -91,7 +91,7 @@ struct StreamScreen: View {
         GeometryReader { geo in
             let size = geo.size
             let posture = DuoPosture.read(geo, duoEnvironment)
-            let arrangement = SessionArrangement.of(size: size, posture: posture)
+            let arrangement = SessionArrangement.of(size: size, posture: posture, showTrackpadArea: showTrackpadArea)
             let kb = keyboardOverlap(geo)
             let place = panelPlace(arrangement)
             layout(arrangement, size: size, kb: kb)
@@ -187,12 +187,10 @@ struct StreamScreen: View {
     @ViewBuilder
     private func layout(_ arrangement: SessionArrangement, size: CGSize, kb: CGFloat) -> some View {
         switch arrangement {
+        case .fullScreen:
+            barAbove(size: size, kb: kb, arrangement: arrangement, deckRow: false)
         case .column(let pad):
-            if pictureOnly && duoEnvironment.hinge == .unknown {
-                barAbove(size: size, kb: kb, arrangement: arrangement, deckRow: false)
-            } else {
-                column(size: size, kb: kb, arrangement: arrangement, arrows: pad && size.width >= 600)
-            }
+            column(size: size, kb: kb, arrangement: arrangement, arrows: pad && size.width >= 600)
         case .phoneLandscape:
             barAbove(size: size, kb: kb, arrangement: arrangement, deckRow: false)
         case .padLandscape:
@@ -248,25 +246,35 @@ struct StreamScreen: View {
 
     /// Landscape iPhone, the Duo closed on its side, iPad landscape, and Picture Only: the bar above
     /// the picture (hiding by itself where Hide Bar Automatically applies), the deck row under it on
-    /// iPad, no trackpad.
+    /// Full-screen postures (flat open Duo vertical/horizontal, closed Duo, phone landscape, iPad
+    /// landscape): the Mac fills the entire screen (`natural = size`) so the host auto-resizes to fit
+    /// the full vertical or horizontal display. The bar overlays the top edge and auto-hides into a
+    /// compact Show Bar button without ever resizing or shifting the Mac viewport.
     private func barAbove(size: CGSize, kb: CGFloat, arrangement: SessionArrangement, deckRow: Bool) -> some View {
-        let phone = arrangement == .phoneLandscape
-        let autoHide = autoHides(arrangement)
-        let barShown = !(phone && kb > 0) && (!autoHide || barRevealed || panelOpen || menusOpen)
-        let keys = keyRowOn && !hardwareKeyboard && kb > 0
-        let natural = CGSize(width: size.width - 16, height: size.height - Self.barHeight - 16 - (deckRow ? Self.rowHeight : 0))
-        return VStack(spacing: 0) {
-            if barShown {
-                bar(arrangement)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+        let followCursorOnKB: Bool = {
+            switch arrangement {
+            case .phoneLandscape: return true
+            case .fullScreen(let pad): return !pad && size.width > size.height
+            default: return false
             }
+        }()
+        let autoHide = autoHides(arrangement)
+        let barShown = !(followCursorOnKB && kb > 0) && (!autoHide || barRevealed || panelOpen || menusOpen)
+        let keys = keyRowOn && !hardwareKeyboard && kb > 0
+        let natural = CGSize(width: size.width, height: max(120, size.height - (deckRow ? Self.rowHeight : 0)))
+        return VStack(spacing: 0) {
             stage(natural: natural)
-                .padding(8)
-                .padding(.trailing, barShown || (phone && kb > 0) ? 0 : 52)
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
+                .overlay(alignment: .top) {
+                    if barShown {
+                        bar(arrangement)
+                            .background(.bar)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
-                    if !barShown && !(phone && kb > 0) { showBarButton }
+                    if !barShown && !(followCursorOnKB && kb > 0) { showBarButton }
                 }
             if deckRow && !(kb > 0 && size.height - kb < 400) {
                 DeckRow(client: client, addCommand: addCommand).padding(.vertical, 3)
@@ -277,10 +285,10 @@ struct StreamScreen: View {
             Color.clear.frame(height: kb)
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.88), value: barShown)
-        // Keyboard up on landscape iPhone (B33): the picture, about 150 pt high above the key row,
-        // is zoomed in on the pointer and follows it while Keep Picture Above Keyboard is on.
-        .task(id: phone && kb > 0 && keepPictureAbove) {
-            guard phone, kb > 0, keepPictureAbove else {
+        // Keyboard up on landscape phone/full-screen (B33): the picture is zoomed in on the pointer
+        // and follows it while Keep Picture Above Keyboard is on.
+        .task(id: followCursorOnKB && kb > 0 && keepPictureAbove) {
+            guard followCursorOnKB, kb > 0, keepPictureAbove else {
                 if followingPointer { followingPointer = false; zoom.animate(to: StreamZoom()) }
                 return
             }
@@ -503,7 +511,7 @@ struct StreamScreen: View {
                          onFocusPoint: { _ in },
                          keyboardLift: 0,
                          precisionHoldZoomEnabled: holdToZoom,
-                         trackingMode: ScreenTrackingMode(rawValue: trackingRaw) ?? .direct,
+                         trackingMode: ScreenTrackingMode(rawValue: trackingRaw) ?? .trackpad,
                          trackpadSensitivity: CGFloat(pointerSpeed),
                          pointerFeed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) })
             if let state = stageState {
@@ -573,7 +581,7 @@ struct StreamScreen: View {
     }
 
     private func sheetDetents(_ arrangement: SessionArrangement, size: CGSize) -> Set<PresentationDetent> {
-        if case .column = arrangement, !pictureOnly {
+        if case .column = arrangement {
             let natural = ((size.width - 16) / 1.6).rounded() + 16
             return [.height(max(200, size.height - natural)), .large]
         }
@@ -746,8 +754,7 @@ struct StreamScreen: View {
     /// landscape (only when turned on).
     private func autoHides(_ arrangement: SessionArrangement) -> Bool {
         switch arrangement {
-        case .phoneLandscape: return hideBarAutomatically
-        case .padLandscape: return hideBarAutomatically
+        case .phoneLandscape, .padLandscape, .fullScreen: return hideBarAutomatically
         default: return false
         }
     }

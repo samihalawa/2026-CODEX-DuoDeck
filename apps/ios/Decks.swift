@@ -251,8 +251,11 @@ enum SessionPreferences {
     /// Keyboard › Key Row. On unless turned off; always shown with the keyboard and on the open
     /// Duo, the upright Duo and iPad portrait.
     static let keyRow = "DuoDeck.keyRow"
-    /// Layout › Picture Only (mirror: More). iPhone and iPad in portrait only.
+    /// Layout › Picture Only (mirror: More). Retired in favor of full-screen default + `showTrackpadArea`.
     static let pictureOnly = "DuoDeck.portraitFullScreen"
+    /// Layout › Show Trackpad Area (mirror: More). Off by default so the Mac fills the screen in
+    /// every flat and closed posture; L-shape (half-folded upright) always shows the lower trackpad.
+    static let showTrackpadArea = "DuoDeck.showTrackpadArea"
     /// Layout › Hide Bar Automatically. On by default for landscape iPhone only.
     static let hideBarAutomatically = "DuoDeck.topBarAutoHide"
     /// Pointer & Gestures › Tracking (mirror: More): "direct" (Touch) or "trackpad".
