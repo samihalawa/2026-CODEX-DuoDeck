@@ -457,7 +457,7 @@ struct StreamScreen: View {
                    editDecks: { openSettings(path: [.decks]) },
                    openSettings: { openSettings(path: []) },
                    zoom: zoom, arrangement: arrangement)
-            .background(Color(.systemGroupedBackground))
+            .background(arrangement.barAbovePicture ? Color.clear : Color(.systemGroupedBackground))
     }
 
     private func keyRow(arrows: Bool) -> some View {
