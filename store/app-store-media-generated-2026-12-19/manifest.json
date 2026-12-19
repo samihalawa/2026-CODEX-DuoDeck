@@ -1,0 +1,50 @@
+[
+  {
+    "filename": "localized/en-US/apple-iphone/01_screen_1320x2868.jpg",
+    "platform": "iOS App Store",
+    "device_class": "iPhone 6.9",
+    "orientation": "portrait",
+    "size_px": "1320x2868",
+    "locale": "en-US",
+    "headline": "See your Mac on your iPhone",
+    "source_screen": "source/pm1.png",
+    "purpose": "Main value: live Mac screen",
+    "status": "ready"
+  },
+  {
+    "filename": "localized/en-US/apple-iphone/02_keyboard_1320x2868.jpg",
+    "platform": "iOS App Store",
+    "device_class": "iPhone 6.9",
+    "orientation": "portrait",
+    "size_px": "1320x2868",
+    "locale": "en-US",
+    "headline": "Type on your Mac from your iPhone",
+    "source_screen": "source/pm2.png",
+    "purpose": "Keyboard input",
+    "status": "ready"
+  },
+  {
+    "filename": "localized/en-US/apple-iphone-duo/01_laptop_2007x2853.jpg",
+    "platform": "iOS App Store",
+    "device_class": "iPhone Duo",
+    "orientation": "portrait",
+    "size_px": "2007x2853",
+    "locale": "en-US",
+    "headline": "Mac screen above, trackpad below",
+    "source_screen": "source/laptop.png",
+    "purpose": "Half-folded layout",
+    "status": "ready"
+  },
+  {
+    "filename": "localized/en-US/apple-iphone-duo/02_open_2853x2007.jpg",
+    "platform": "iOS App Store",
+    "device_class": "iPhone Duo",
+    "orientation": "landscape",
+    "size_px": "2853x2007",
+    "locale": "en-US",
+    "headline": "Unfold for a bigger Mac screen",
+    "source_screen": "source/flat-landscape.png",
+    "purpose": "Open layout",
+    "status": "ready"
+  }
+]
