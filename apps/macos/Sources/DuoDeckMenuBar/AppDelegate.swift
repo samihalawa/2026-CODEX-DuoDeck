@@ -1,5 +1,6 @@
 import AppKit
 import DuoDeckHostCore
+import DuoDeckHostCore
 
 /// DuoDeck Host is a normal Mac app with one main window (DuoDeck Host, its settings in toolbar
 /// tabs) and a status item.
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DebugHooks.renderPreviewsIfAsked(model: model)      // exits when asked
+        _ = AgentManager.shared                              // starts MCP relay immediately when enabled
         // Closing the window never ends an active/background host.
         ProcessInfo.processInfo.disableAutomaticTermination("DuoDeck Host serves paired devices while its window is closed")
         ProcessInfo.processInfo.disableSuddenTermination()

@@ -79,7 +79,12 @@ package final class AgentManager: ObservableObject {
         } else {
             self.selection = AgentModelSelection(source: .openrouter, model: "google/gemini-2.5-flash")
         }
-        self.mcpToken = AgentKeychain.load(.mcpToken) ?? ""
+        var loadedToken = AgentKeychain.load(.mcpToken) ?? ""
+        if savedEnabled && loadedToken.isEmpty {
+            loadedToken = AgentKeychain.generateToken()
+            AgentKeychain.save(loadedToken, for: .mcpToken)
+        }
+        self.mcpToken = loadedToken
         self.openRouterKeyDraft = AgentKeychain.load(.openRouterKey) ?? ""
         self.customKeyDraft = AgentKeychain.load(.customKey) ?? ""
 
