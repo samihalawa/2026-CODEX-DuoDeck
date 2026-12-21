@@ -462,6 +462,12 @@ const app = http.createServer(async (req,res)=>{
     res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Length":payload.byteLength,"Cache-Control":"no-store"});
     res.end(req.method==="HEAD"?undefined:payload);return;
   }
+  if (pathname === "/.well-known/openai-apps-challenge") {
+    const payload = Buffer.from("V4oG222lnR--KMEoBLYw2TbGKGPZlMe6aOivw7AOjic", "utf8");
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Content-Length": payload.byteLength, "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : payload);
+    return;
+  }
   if (pathname === "/.well-known/oauth-protected-resource" || pathname === "/.well-known/oauth-protected-resource/mcp") {
     const payload = Buffer.from(JSON.stringify(oauthProtectedResourceMetadata()), "utf8");
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": payload.byteLength, "Cache-Control": "public, max-age=300" });
