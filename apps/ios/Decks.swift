@@ -292,6 +292,7 @@ enum SettingsRoute: Hashable {
     case pointer
     case keyboard
     case layout
+    case assistant
     case help
     case gestures
     case acknowledgements

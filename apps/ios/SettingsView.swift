@@ -56,6 +56,9 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.layout) {
                         Label("Layout", systemImage: "rectangle.on.rectangle")
                     }
+                    NavigationLink(value: SettingsRoute.assistant) {
+                        Label("Assistant & MCP", systemImage: "text.bubble")
+                    }
                 }
                 Section {
                     Toggle("Share Clipboard", isOn: $clipboardOn)
@@ -100,6 +103,7 @@ struct SettingsView: View {
         case .pointer: PointerGesturesView()
         case .keyboard: KeyboardSettingsView()
         case .layout: LayoutSettingsView()
+        case .assistant: AssistantSettingsView(client: client)
         case .help: HelpView()
         case .gestures: GesturesView()
         case .acknowledgements: AcknowledgementsView()

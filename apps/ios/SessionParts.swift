@@ -154,6 +154,8 @@ struct SessionBar: View {
     let menusClosed: () -> Void
     let editDecks: () -> Void
     let openSettings: () -> Void
+    var assistantOpen: Bool = false
+    var toggleAssistant: () -> Void = {}
     var onTouch: () -> Void = {}
     let zoom: StreamZoomModel
     let arrangement: SessionArrangement
@@ -195,12 +197,13 @@ struct SessionBar: View {
                 .layoutPriority(-1)
                 .accessibilityElement(children: .combine)
 
-                // Ordered by frequency (R11): Keyboard, Decks, Menus, Apps, More.
+                // Ordered by frequency (R11): Keyboard, Decks, Assistant, Menus, Apps, More.
                 barButton(keyboardUp ? "Hide Keyboard" : "Keyboard",
                           keyboardUp ? "keyboard.chevron.compact.down" : "keyboard",
                           open: keyboardUp,
                           action: { onTouch(); toggleKeyboard() })
                 DecksMenu(client: client, editDecks: { onTouch(); editDecks() }, onTouch: onTouch)
+                barButton("Assistant", "text.bubble", open: assistantOpen, action: { onTouch(); toggleAssistant() })
                 SessionMenusButton(client: client, onOpen: { onTouch(); menusOpened() }, onClose: menusClosed)
                 barButton("Apps", "square.grid.2x2", open: appsOpen, action: { onTouch(); toggleApps() })
                 MoreMenu(client: client, zoom: zoom, arrangement: arrangement, openSettings: { onTouch(); openSettings() }, onTouch: onTouch)

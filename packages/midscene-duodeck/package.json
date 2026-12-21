@@ -1,0 +1,14 @@
+{
+  "name": "@duodeck/midscene-connect",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Midscene Connect (@midscene/connect 1.20.1) device adapter for DuoDeck Mac MCP.",
+  "main": "./duodeck.device.mjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@midscene/connect": "^1.20.1"
+  }
+}

@@ -1,0 +1,100 @@
+import Foundation
+
+/// Additive wire messages for DuoDeck Assistant and MCP settings (kinds 46, 47, 48).
+/// Older hosts and clients map unknown kinds to `.unknown` and skip them cleanly.
+
+/// Client → host (kind 46): prompt, stop, request config, or update model / lock-screen toggle.
+public struct AgentCommand: Codable, Equatable, Sendable {
+    public enum Action: String, Codable, Sendable {
+        case prompt
+        case stop
+        case getConfig
+        case setModel
+        case setAllowAtLockScreen
+        case setMCPEnabled
+        case rotateToken
+    }
+
+    public var action: Action
+    public var id: String?
+    public var text: String?
+    public var source: String?
+    public var model: String?
+    public var customBaseURL: String?
+    public var enabled: Bool?
+
+    public init(action: Action, id: String? = nil, text: String? = nil, source: String? = nil,
+                model: String? = nil, customBaseURL: String? = nil, enabled: Bool? = nil) {
+        self.action = action
+        self.id = id
+        self.text = text
+        self.source = source
+        self.model = model
+        self.customBaseURL = customBaseURL
+        self.enabled = enabled
+    }
+}
+
+/// Host → client (kind 47): live step, tool call, thumbnail, completion, or error event.
+public struct AgentWireEvent: Codable, Equatable, Sendable {
+    public var runID: String
+    public var kind: String // "step" | "tool" | "thumb" | "done" | "error"
+    public var text: String
+    public var jpegThumbBase64: String?
+
+    public init(runID: String, kind: String, text: String, jpegThumbBase64: String? = nil) {
+        self.runID = runID
+        self.kind = kind
+        self.text = text
+        self.jpegThumbBase64 = jpegThumbBase64
+    }
+}
+
+/// Host → client (kind 48): model catalog, active selection, and MCP connection info (sent only to paired sessions!).
+public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
+    public struct ModelItem: Codable, Equatable, Identifiable, Sendable {
+        public var id: String
+        public var name: String
+        public var size: String?
+        public init(id: String, name: String, size: String? = nil) {
+            self.id = id; self.name = name; self.size = size
+        }
+    }
+
+    public struct SourceItem: Codable, Equatable, Identifiable, Sendable {
+        public var id: String
+        public var name: String
+        public var isLocal: Bool
+        public var state: String
+        public var statusLabel: String
+        public var note: String
+        public var models: [ModelItem]
+        public init(id: String, name: String, isLocal: Bool, state: String, statusLabel: String, note: String, models: [ModelItem]) {
+            self.id = id; self.name = name; self.isLocal = isLocal; self.state = state
+            self.statusLabel = statusLabel; self.note = note; self.models = models
+        }
+    }
+
+    public var mcpEnabled: Bool
+    public var relayStatus: String
+    public var mcpURL: String
+    public var allowAtLockScreen: Bool
+    public var selectedSource: String
+    public var selectedModel: String
+    public var customBaseURL: String
+    public var running: Bool
+    public var sources: [SourceItem]
+
+    public init(mcpEnabled: Bool, relayStatus: String, mcpURL: String, allowAtLockScreen: Bool,
+                selectedSource: String, selectedModel: String, customBaseURL: String, running: Bool, sources: [SourceItem]) {
+        self.mcpEnabled = mcpEnabled
+        self.relayStatus = relayStatus
+        self.mcpURL = mcpURL
+        self.allowAtLockScreen = allowAtLockScreen
+        self.selectedSource = selectedSource
+        self.selectedModel = selectedModel
+        self.customBaseURL = customBaseURL
+        self.running = running
+        self.sources = sources
+    }
+}

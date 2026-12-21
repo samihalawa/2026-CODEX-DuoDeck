@@ -1276,6 +1276,9 @@ package final class StreamCoordinator {
         case .authSync:
             guard let authMsg = Wire.decode(AuthSyncMessage.self, from: message.payload) else { return }
             onAuthSync?(authMsg)
+        case .agentCommand:
+            guard let cmd = Wire.decode(AgentCommand.self, from: message.payload) else { return }
+            handleAgentCommand(cmd, from: connection)
         case .viewport:
             // A device's panel and text scale. One outside what a host takes (ViewportBounds), or a
             // payload that does not decode, is refused whole, with a line: the last viewport stands and
@@ -1627,6 +1630,76 @@ package final class StreamCoordinator {
                 await select(.desktop)
             }
         }
+    }
+
+    // MARK: - DuoDeck Assistant & MCP (kinds 46, 47, 48)
+
+    private func handleAgentCommand(_ cmd: AgentCommand, from connection: NWConnection) {
+        let id = ObjectIdentifier(connection)
+        guard sessionPaired(id) else { return }
+
+        AgentManager.shared.onEventBroadcast = { [weak self] ev in
+            let wire = AgentWireEvent(runID: ev.runID, kind: ev.kind, text: ev.text, jpegThumbBase64: ev.jpegThumbBase64)
+            let data = Wire.encode(wire)
+            self?.server.broadcast(StreamMessage(kind: .agentEvent, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: data))
+        }
+
+        switch cmd.action {
+        case .prompt:
+            guard let text = cmd.text, !text.isEmpty else { return }
+            AgentManager.shared.runPrompt(runID: cmd.id ?? UUID().uuidString, text: text)
+        case .stop:
+            AgentManager.shared.stopActiveRun()
+        case .getConfig:
+            sendAgentConfig(to: connection)
+        case .setModel:
+            if let srcRaw = cmd.source, let src = AgentModelSourceID(rawValue: srcRaw) {
+                AgentManager.shared.selection.source = src
+            }
+            if let model = cmd.model, !model.isEmpty {
+                AgentManager.shared.selection.model = model
+            }
+            if let base = cmd.customBaseURL {
+                AgentManager.shared.selection.customBaseURL = base
+            }
+            sendAgentConfig(to: connection)
+        case .setAllowAtLockScreen:
+            if let v = cmd.enabled { AgentManager.shared.allowAtLockScreen = v }
+            sendAgentConfig(to: connection)
+        case .setMCPEnabled:
+            if let v = cmd.enabled { AgentManager.shared.mcpEnabled = v }
+            sendAgentConfig(to: connection)
+        case .rotateToken:
+            AgentManager.shared.rotateToken()
+            sendAgentConfig(to: connection)
+        }
+    }
+
+    private func sendAgentConfig(to connection: NWConnection) {
+        let mgr = AgentManager.shared
+        let snapshot = AgentConfigSnapshot(
+            mcpEnabled: mgr.mcpEnabled,
+            relayStatus: mgr.relayStatus.label,
+            mcpURL: mgr.mcpURL,
+            allowAtLockScreen: mgr.allowAtLockScreen,
+            selectedSource: mgr.selection.source.rawValue,
+            selectedModel: mgr.selection.model,
+            customBaseURL: mgr.selection.customBaseURL,
+            running: mgr.runningPrompt,
+            sources: mgr.sources.map { src in
+                AgentConfigSnapshot.SourceItem(
+                    id: src.id.rawValue,
+                    name: src.name,
+                    isLocal: src.isLocal,
+                    state: src.state,
+                    statusLabel: src.statusLabel,
+                    note: src.note,
+                    models: src.models.map { AgentConfigSnapshot.ModelItem(id: $0.id, name: $0.name, size: $0.size) }
+                )
+            }
+        )
+        let data = Wire.encode(snapshot)
+        server.send(StreamMessage(kind: .agentConfig, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: data), to: connection)
     }
 
     /// The icons and the installed apps a locked Mac withheld: all of them to a device that connected while

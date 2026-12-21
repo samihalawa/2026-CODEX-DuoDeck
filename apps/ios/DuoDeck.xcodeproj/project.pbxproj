@@ -36,6 +36,7 @@
 		A1000001000000000000AE65 /* StreamZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000000000000FE65 /* StreamZoom.swift */; };
 		B39CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */; };
 		B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B211885D7D26AD1EC901929C /* SessionParts.swift */; };
+		B311885D7D26AD1EC901929D /* AssistantPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B211885D7D26AD1EC901929D /* AssistantPanel.swift */; };
 		B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BE68B6E875CF3DB61F8440 /* HelpView.swift */; };
 		B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */; };
 		B3470CED98514CC04F69D6F4 /* DecksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2470CED98514CC04F69D6F4 /* DecksView.swift */; };
@@ -104,6 +105,7 @@
 		A1000001000000000000FE65 /* StreamZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamZoom.swift; sourceTree = "<group>"; };
 		B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldSafeDialog.swift; sourceTree = "<group>"; };
 		B211885D7D26AD1EC901929C /* SessionParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionParts.swift; sourceTree = "<group>"; };
+		B211885D7D26AD1EC901929D /* AssistantPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPanel.swift; sourceTree = "<group>"; };
 		B2BE68B6E875CF3DB61F8440 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
 		B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointerSettingsView.swift; sourceTree = "<group>"; };
 		B2470CED98514CC04F69D6F4 /* DecksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecksView.swift; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 				A1000001000000000000FE65 /* StreamZoom.swift */,
 				B29CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift */,
 				B211885D7D26AD1EC901929C /* SessionParts.swift */,
+				B211885D7D26AD1EC901929D /* AssistantPanel.swift */,
 				B2BE68B6E875CF3DB61F8440 /* HelpView.swift */,
 				B2C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift */,
 				B2470CED98514CC04F69D6F4 /* DecksView.swift */,
@@ -332,6 +335,7 @@
 				A1000001000000000000AE65 /* StreamZoom.swift in Sources */,
 				B39CCE9401E110FF5F1C8C03 /* FoldSafeDialog.swift in Sources */,
 				B311885D7D26AD1EC901929C /* SessionParts.swift in Sources */,
+				B311885D7D26AD1EC901929D /* AssistantPanel.swift in Sources */,
 				B3BE68B6E875CF3DB61F8440 /* HelpView.swift in Sources */,
 				B3C2C6B5EBFA4B094171A392 /* PointerSettingsView.swift in Sources */,
 				B3470CED98514CC04F69D6F4 /* DecksView.swift in Sources */,

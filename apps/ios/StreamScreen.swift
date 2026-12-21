@@ -41,6 +41,8 @@ struct StreamScreen: View {
     @State private var lastSnapRatio: Double? = nil
     /// Reconnect grace so quick app switches show a subtle chip instead of blocking the held frame (R3).
     @State private var reconnectOverlayVisible = false
+    /// Floating Assistant chat panel state (R16).
+    @State private var assistantState: AssistantPanel.DisplayState = .hidden
 
     /// The picture's natural box without the keyboard: the size the Mac fits its window to.
     @State private var panelSize: CGSize = .zero
@@ -102,8 +104,16 @@ struct StreamScreen: View {
             let arrangement = SessionArrangement.of(size: size, posture: posture, showTrackpadArea: showTrackpadArea)
             let kb = keyboardOverlap(geo)
             let place = panelPlace(arrangement)
-            layout(arrangement, size: size, kb: kb)
-                .animation(.smooth(duration: 0.3), value: arrangement)
+            let foldInfo = posture.info(in: size)
+            ZStack(alignment: .bottomTrailing) {
+                layout(arrangement, size: size, kb: kb)
+                    .animation(.smooth(duration: 0.3), value: arrangement)
+                if assistantState != .hidden {
+                    AssistantPanel(client: client, state: $assistantState, kb: kb, foldInfo: foldInfo)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assistantState == .compact ? .bottomTrailing : .bottom)
+                        .zIndex(20)
+                }
+            }
                 .sheet(isPresented: Binding(get: { panelOpen && place == .sheet },
                                             set: { if !$0 { closePanels() } })) {
                     panel(arrangement)
@@ -554,6 +564,12 @@ struct StreamScreen: View {
                    menusClosed: menusClosed,
                    editDecks: { openSettings(path: [.decks]) },
                    openSettings: { openSettings(path: []) },
+                   assistantOpen: assistantState != .hidden,
+                   toggleAssistant: {
+                       withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                           assistantState = assistantState == .hidden ? .expanded : .hidden
+                       }
+                   },
                    onTouch: { barTouch += 1 },
                    zoom: zoom, arrangement: arrangement)
             .background(arrangement.barAbovePicture ? Color.clear : Color(.systemGroupedBackground))

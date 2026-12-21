@@ -292,6 +292,10 @@ final class StreamClient: ObservableObject {
     /// Bumped once per answer that refused something: the panel plays the warning haptic and
     /// announces it.
     @Published var settingsRefusals = 0
+    /// DuoDeck Assistant state (kinds 46, 47, 48).
+    @Published var agentEvents: [AgentWireEvent] = []
+    @Published var agentConfig: AgentConfigSnapshot?
+    @Published var agentRunning = false
     /// Unified Megawebs Account state (auth.megawebs.com) — optional; local mode is always free.
     @Published var account: MegawebsAccountState?
     @Published var accountDevices: [MegawebsDevice] = []
@@ -1128,6 +1132,27 @@ final class StreamClient: ObservableObject {
         sound.onRouteMuted = { [weak self] in self?.headphonesOut() }
         // The picture's window going away and coming back (KeyframeRecovery).
         observePictureActivation()
+    }
+
+    // MARK: - DuoDeck Assistant & MCP (kinds 46, 47, 48)
+
+    func sendAgentCommand(_ command: AgentCommand) {
+        guard connected else { return }
+        send(.agentCommand, payload: Wire.encode(command))
+    }
+
+    func sendAgentPrompt(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, connected else { return }
+        let runID = UUID().uuidString
+        agentRunning = true
+        agentEvents.append(AgentWireEvent(runID: runID, kind: "step", text: "You: \(trimmed)"))
+        sendAgentCommand(AgentCommand(action: .prompt, id: runID, text: trimmed))
+    }
+
+    func stopAgent() {
+        sendAgentCommand(AgentCommand(action: .stop))
+        agentRunning = false
     }
 
     // MARK: - Background keep-alive (R3)
@@ -4601,6 +4626,27 @@ final class StreamClient: ObservableObject {
                 // A replaced connection's answer must not settle, or describe, the next one's menus.
                 guard self.connection === from else { return }
                 self.receiveMenus(menu)
+            }
+        case .agentEvent:
+            guard let ev = Wire.decode(AgentWireEvent.self, from: data) else { return }
+            let from = connection
+            DispatchQueue.main.async {
+                guard self.connection === from else { return }
+                self.agentEvents.append(ev)
+                if self.agentEvents.count > 200 { self.agentEvents.removeFirst(self.agentEvents.count - 200) }
+                if ev.kind == "done" || ev.kind == "error" {
+                    self.agentRunning = false
+                } else {
+                    self.agentRunning = true
+                }
+            }
+        case .agentConfig:
+            guard let cfg = Wire.decode(AgentConfigSnapshot.self, from: data) else { return }
+            let from = connection
+            DispatchQueue.main.async {
+                guard self.connection === from else { return }
+                self.agentConfig = cfg
+                self.agentRunning = cfg.running
             }
         default:
             break // client → host kinds, and anything a newer host invents

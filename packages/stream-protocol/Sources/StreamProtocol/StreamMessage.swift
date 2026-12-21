@@ -94,6 +94,10 @@ public enum StreamMessageKind: UInt8 {
     // Unified Megawebs Auth handoff (auth.megawebs.com): additive, backward-compatible.
     case authSync = 45       // device → host: JSON AuthSyncMessage (handoff code, signOut, refresh).
                              // Older hosts map it to `.unknown` and skip it cleanly.
+    // DuoDeck Assistant & MCP (AgentProtocol.swift): additive, backward-compatible.
+    case agentCommand = 46   // device → host: JSON AgentCommand (paired sessions only for config/token).
+    case agentEvent = 47     // host → device: JSON AgentWireEvent (live step/tool/done/error).
+    case agentConfig = 48    // host → device: JSON AgentConfigSnapshot (paired sessions only).
     case unknown = 255       // never sent: what parseHeader yields for a kind this build does not know
 }
 
