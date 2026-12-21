@@ -211,4 +211,12 @@ test("manifest and MCP discovery endpoints return valid JSON",async()=>{
   const d=await disc.json();
   assert.equal(d.name,"duodeck");
   assert.equal(d.transport,"streamable-http");
+  const prm=await fetch(origin+"/.well-known/oauth-protected-resource");
+  assert.equal(prm.status,200);
+  const p=await prm.json();
+  assert.equal(p.resource,"https://duodeck.megawebs.com/mcp");
+  assert.deepEqual(p.authorization_servers,["https://auth.megawebs.com/api/auth"]);
+  const unauth=await fetch(origin+"/mcp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"ping"})});
+  assert.equal(unauth.status,401);
+  assert.match(unauth.headers.get("www-authenticate")||"",/oauth-protected-resource/);
 });

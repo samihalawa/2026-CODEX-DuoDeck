@@ -45,9 +45,66 @@ function security(res) {
 // MARK: - Outbound MCP Relay (Streamable HTTP -> Mac Host WebSocket)
 // Only SHA-256(token) is stored in memory as the routing key; tokens are never logged.
 const MAX_MCP_BODY = 4 * 1024 * 1024;
-const hostsByHash = new Map(); // sha256Hex -> WebSocket
-const pendingRPC = new Map();  // rpcId -> { resolve, timer, hash }
-const rateBuckets = new Map(); // sha256Hex -> { count, windowStart }
+const AUTH_BASE = (process.env.MEGAWEBS_AUTH_BASE_URL || "https://auth.megawebs.com").replace(/\/+$/, "");
+const AUTH_ISSUERS = new Set([AUTH_BASE, `${AUTH_BASE}/api/auth`]);
+const PUBLIC_ORIGIN = (process.env.PUBLIC_BASE_URL || "https://duodeck.megawebs.com").replace(/\/+$/, "");
+const hostsByHash = new Map();   // sha256Hex -> WebSocket
+const hostsByUserId = new Map(); // auth.megawebs.com userId -> WebSocket
+const pendingRPC = new Map();    // rpcId -> { resolve, timer, hash }
+const rateBuckets = new Map();   // key -> { count, windowStart }
+
+let jwksCache = { keys: [], fetchedAt: 0 };
+async function getAuthJwks() {
+  if (jwksCache.keys.length && Date.now() - jwksCache.fetchedAt < 3_600_000) {
+    return jwksCache.keys;
+  }
+  const res = await fetch(`${AUTH_BASE}/api/auth/jwks`, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`JWKS HTTP ${res.status}`);
+  const data = await res.json();
+  jwksCache = { keys: Array.isArray(data?.keys) ? data.keys : [], fetchedAt: Date.now() };
+  return jwksCache.keys;
+}
+
+function b64urlDecode(s) {
+  return Buffer.from(String(s || "").replace(/-/g, "+").replace(/_/g, "/"), "base64");
+}
+
+async function verifyOAuthJwt(token) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(b64urlDecode(parts[0]).toString("utf8"));
+    const payload = JSON.parse(b64urlDecode(parts[1]).toString("utf8"));
+    if (!AUTH_ISSUERS.has(payload?.iss)) return null;
+    if (typeof payload?.exp === "number" && payload.exp * 1000 < Date.now()) return null;
+    const keys = await getAuthJwks();
+    const jwk = keys.find((k) => !header.kid || k.kid === header.kid) || keys[0];
+    if (!jwk) return null;
+    const keyObj = crypto.createPublicKey({ key: jwk, format: "jwk" });
+    const data = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
+    const sig = b64urlDecode(parts[2]);
+    const alg = header.alg === "EdDSA" ? null : "RSA-SHA256";
+    const ok = crypto.verify(alg, data, keyObj, sig);
+    if (!ok) return null;
+    return { userId: String(payload.sub || ""), email: String(payload.email || "") };
+  } catch {
+    return null;
+  }
+}
+
+function oauthProtectedResourceMetadata() {
+  return {
+    resource: `${PUBLIC_ORIGIN}/mcp`,
+    authorization_servers: [`${AUTH_BASE}/api/auth`],
+    scopes_supported: ["openid", "profile", "email"],
+    bearer_methods_supported: ["header"],
+  };
+}
+
+function oauthWwwAuthenticate(error = "invalid_token", description = "Sign in with Megawebs Account or provide your per-Mac token from DuoDeck Host.") {
+  const clean = (s) => String(s).replace(/["\\]/g, "");
+  return `Bearer resource_metadata="${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource", scope="openid profile email", error="${clean(error)}", error_description="${clean(description)}"`;
+}
 
 function sha256Hex(value) {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
@@ -131,13 +188,36 @@ async function handleMcpRequest(req, res, pathname) {
   }
 
   const token = extractMcpToken(req, pathname);
-  if (!token || token.length < 16 || token.length > 256) {
-    res.setHeader("WWW-Authenticate", 'Bearer realm="DuoDeck MCP", error="invalid_token", error_description="Copy your per-Mac token from DuoDeck Host > Assistant > Remote Control (MCP)."');
-    sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Missing or invalid MCP token. Open DuoDeck Host > Assistant > Remote Control (MCP) to copy your private URL or Bearer token." } });
+  if (!token || token.length < 16 || token.length > 2048) {
+    res.setHeader("WWW-Authenticate", oauthWwwAuthenticate());
+    sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Authentication required. Sign in with Megawebs Account (OAuth 2.1) or provide your private token from DuoDeck Host > Assistant > Remote Control (MCP)." } });
     return;
   }
 
-  const hash = sha256Hex(token);
+  // OAuth 2.1 JWT from auth.megawebs.com (3-part dot token)
+  let oauthUser = null;
+  let routeKey = "";
+  let ws = null;
+  if (token.split(".").length === 3 && pathname === "/mcp") {
+    oauthUser = await verifyOAuthJwt(token);
+    if (!oauthUser || !oauthUser.userId) {
+      res.setHeader("WWW-Authenticate", oauthWwwAuthenticate("invalid_token", "Invalid or expired Megawebs OAuth token."));
+      sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Invalid or expired Megawebs OAuth token." } });
+      return;
+    }
+    routeKey = `user:${oauthUser.userId}`;
+    ws = hostsByUserId.get(oauthUser.userId) || null;
+  } else {
+    if (token.length > 256) {
+      res.setHeader("WWW-Authenticate", oauthWwwAuthenticate());
+      sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Missing or invalid MCP token." } });
+      return;
+    }
+    routeKey = sha256Hex(token);
+    ws = hostsByHash.get(routeKey) || null;
+  }
+
+  const hash = routeKey;
   if (!allowRate(hash)) {
     sendJson(res, 429, { jsonrpc: "2.0", id: null, error: { code: -32002, message: "Rate limit exceeded (20 req/s)." } });
     return;
@@ -160,12 +240,14 @@ async function handleMcpRequest(req, res, pathname) {
     return;
   }
 
-  const ws = hostsByHash.get(hash);
   if (!ws || ws.readyState !== 1) {
+    const msg = oauthUser
+      ? `No Mac host is currently linked to ${oauthUser.email || "your Megawebs account"}. Open DuoDeck Host > Assistant > Remote Control (MCP) to connect your Mac.`
+      : "Your Mac is offline or DuoDeck Host is not running";
     sendJson(res, 200, {
       jsonrpc: "2.0",
       id: body?.id ?? null,
-      error: { code: -32001, message: "Your Mac is offline or DuoDeck Host is not running" },
+      error: { code: -32001, message: msg },
     });
     return;
   }
@@ -262,6 +344,12 @@ const app = http.createServer(async (req,res)=>{
     res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Length":payload.byteLength,"Cache-Control":"no-store"});
     res.end(req.method==="HEAD"?undefined:payload);return;
   }
+  if (pathname === "/.well-known/oauth-protected-resource" || pathname === "/.well-known/oauth-protected-resource/mcp") {
+    const payload = Buffer.from(JSON.stringify(oauthProtectedResourceMetadata()), "utf8");
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": payload.byteLength, "Cache-Control": "public, max-age=300" });
+    res.end(req.method === "HEAD" ? undefined : payload);
+    return;
+  }
   if (pathname === "/.well-known/mcp.json") {
     const discovery = {
       name: "duodeck",
@@ -270,8 +358,10 @@ const app = http.createServer(async (req,res)=>{
       transport: "streamable-http",
       endpoint: "https://duodeck.megawebs.com/mcp",
       auth: {
-        type: "bearer",
-        note: "Enable Remote Control (MCP) in DuoDeck Host > Assistant to generate a per-Mac token, then connect using Authorization: Bearer <token> or https://duodeck.megawebs.com/mcp/<token>.",
+        type: "oauth",
+        authorization_servers: [`${AUTH_BASE}/api/auth`],
+        protected_resource_metadata: `${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource`,
+        note: "Sign in with Megawebs Account (OAuth 2.1 + PKCE) or connect a direct per-Mac token from DuoDeck Host > Assistant > Remote Control (MCP).",
       },
       documentation: "https://duodeck.megawebs.com/support#mcp",
       privacy: "https://duodeck.megawebs.com/privacy",
@@ -332,6 +422,7 @@ app.on("upgrade", (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     let registeredHash = null;
+    let registeredUserId = null;
     ws.on("message", (data) => {
       let msg;
       try { msg = JSON.parse(data.toString("utf8")); } catch { return; }
@@ -347,11 +438,15 @@ app.on("upgrade", (req, socket, head) => {
         }
         registeredHash = hash;
         hostsByHash.set(hash, ws);
+        if (typeof msg.userId === "string" && msg.userId.trim()) {
+          registeredUserId = msg.userId.trim();
+          hostsByUserId.set(registeredUserId, ws);
+        }
         return;
       }
       if (msg?.type === "rpc-result" && typeof msg.id === "string") {
         const pending = pendingRPC.get(msg.id);
-        if (pending && pending.hash === registeredHash) {
+        if (pending && (pending.hash === registeredHash || (registeredUserId && pending.hash === `user:${registeredUserId}`))) {
           clearTimeout(pending.timer);
           pendingRPC.delete(msg.id);
           pending.resolve(msg.body);
@@ -359,10 +454,13 @@ app.on("upgrade", (req, socket, head) => {
       }
     });
     ws.on("close", () => {
+      if (registeredUserId && hostsByUserId.get(registeredUserId) === ws) {
+        hostsByUserId.delete(registeredUserId);
+      }
       if (registeredHash && hostsByHash.get(registeredHash) === ws) {
         hostsByHash.delete(registeredHash);
         for (const [id, pending] of pendingRPC.entries()) {
-          if (pending.hash === registeredHash) {
+          if (pending.hash === registeredHash || (registeredUserId && pending.hash === `user:${registeredUserId}`)) {
             clearTimeout(pending.timer);
             pendingRPC.delete(id);
             pending.resolve({
