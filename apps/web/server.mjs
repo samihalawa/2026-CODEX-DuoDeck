@@ -69,6 +69,29 @@ function b64urlDecode(s) {
   return Buffer.from(String(s || "").replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
 
+const oauthTokenCache = new Map(); // sha256(token) -> { user, exp }
+
+async function verifyOpaqueOAuthToken(token) {
+  const key = sha256Hex(token);
+  const cached = oauthTokenCache.get(key);
+  if (cached && cached.exp > Date.now()) return cached.user;
+  try {
+    const res = await fetch(`${AUTH_BASE}/api/auth/oauth2/userinfo`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const userId = String(data?.sub || data?.id || "").trim();
+    if (!userId) return null;
+    const user = { userId, email: String(data?.email || "") };
+    oauthTokenCache.set(key, { user, exp: Date.now() + 60_000 });
+    return user;
+  } catch {
+    return null;
+  }
+}
+
 async function verifyOAuthJwt(token) {
   const parts = String(token || "").split(".");
   if (parts.length !== 3) return null;
@@ -330,6 +353,13 @@ async function handleMcpRequest(req, res, pathname) {
     }
     routeKey = sha256Hex(token);
     ws = hostsByHash.get(routeKey) || null;
+    if (!ws && pathname === "/mcp") {
+      oauthUser = await verifyOpaqueOAuthToken(token);
+      if (oauthUser?.userId) {
+        routeKey = `user:${oauthUser.userId}`;
+        ws = hostsByUserId.get(oauthUser.userId) || null;
+      }
+    }
   }
 
   const hash = routeKey;
