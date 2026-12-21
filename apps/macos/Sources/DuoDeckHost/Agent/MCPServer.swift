@@ -43,7 +43,8 @@ package final class MCPServer: @unchecked Sendable {
             return Self.encodeResult(id: id, result: [
                 "protocolVersion": version,
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "duodeck-host", "version": "1.5.0"],
+                "serverInfo": ["name": "duodeck-host", "version": "1.5.1"],
+                "instructions": "DuoDeck Host controls the paired macOS computer. Start with screen_info and screenshot to inspect display dimensions, frontmost app, and lock state before clicking or typing. Coordinates match screenshot pixel dimensions. Press Esc twice physically on the Mac to stop agent activity. Use ask/locate to read the screen safely, and prefer direct screenshot -> click/type/press_keys -> verify steps over blind actions.",
             ])
         case "notifications/initialized", "notifications/cancelled":
             return Data() // Notification: no body expected
@@ -193,58 +194,84 @@ package final class MCPServer: @unchecked Sendable {
     package static let toolDefinitions: [[String: Any]] = [
         tool("screenshot", "Capture the Mac screen as JPEG and return its pixel dimensions.", [
             "display_id": ["type": "integer", "description": "Optional display ID from screen_info."],
-        ], required: []),
-        tool("click", "Left-click (or right-click) at screenshot pixel coordinates.", [
-            "x": ["type": "number"], "y": ["type": "number"],
-            "button": ["type": "string", "enum": ["left", "right"]],
-            "count": ["type": "integer", "minimum": 1, "maximum": 3],
-        ], required: ["x", "y"]),
+        ], required: [], title: "Capture Mac Screenshot", readOnly: true, destructive: false, idempotent: true, openWorld: false),
+        tool("click", "Left-click or right-click at screenshot pixel coordinates.", [
+            "x": ["type": "number", "description": "Horizontal pixel coordinate in the latest screenshot."],
+            "y": ["type": "number", "description": "Vertical pixel coordinate in the latest screenshot."],
+            "button": ["type": "string", "enum": ["left", "right"], "description": "Mouse button (default: left)."],
+            "count": ["type": "integer", "minimum": 1, "maximum": 3, "description": "Click count (1-3)."],
+        ], required: ["x", "y"], title: "Click Screen Coordinates", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("double_click", "Double-click at screenshot pixel coordinates.", [
-            "x": ["type": "number"], "y": ["type": "number"],
-        ], required: ["x", "y"]),
-        tool("right_click", "Right-click at screenshot pixel coordinates.", [
-            "x": ["type": "number"], "y": ["type": "number"],
-        ], required: ["x", "y"]),
-        tool("move", "Move the pointer to screenshot pixel coordinates.", [
-            "x": ["type": "number"], "y": ["type": "number"],
-        ], required: ["x", "y"]),
+            "x": ["type": "number", "description": "Horizontal pixel coordinate."],
+            "y": ["type": "number", "description": "Vertical pixel coordinate."],
+        ], required: ["x", "y"], title: "Double-Click Coordinates", readOnly: false, destructive: true, idempotent: false, openWorld: true),
+        tool("right_click", "Right-click at screenshot pixel coordinates to open a context menu.", [
+            "x": ["type": "number", "description": "Horizontal pixel coordinate."],
+            "y": ["type": "number", "description": "Vertical pixel coordinate."],
+        ], required: ["x", "y"], title: "Right-Click Coordinates", readOnly: false, destructive: true, idempotent: false, openWorld: true),
+        tool("move", "Move the pointer to screenshot pixel coordinates without clicking.", [
+            "x": ["type": "number", "description": "Horizontal pixel coordinate."],
+            "y": ["type": "number", "description": "Vertical pixel coordinate."],
+        ], required: ["x", "y"], title: "Move Pointer", readOnly: false, destructive: false, idempotent: true, openWorld: false),
         tool("drag", "Drag smoothly from (from_x, from_y) to (to_x, to_y) in screenshot pixels.", [
-            "from_x": ["type": "number"], "from_y": ["type": "number"],
-            "to_x": ["type": "number"], "to_y": ["type": "number"],
-        ], required: ["from_x", "from_y", "to_x", "to_y"]),
+            "from_x": ["type": "number", "description": "Start X pixel coordinate."],
+            "from_y": ["type": "number", "description": "Start Y pixel coordinate."],
+            "to_x": ["type": "number", "description": "End X pixel coordinate."],
+            "to_y": ["type": "number", "description": "End Y pixel coordinate."],
+        ], required: ["from_x", "from_y", "to_x", "to_y"], title: "Drag Between Coordinates", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("scroll", "Scroll at optional screenshot pixel coordinates.", [
-            "x": ["type": "number"], "y": ["type": "number"],
-            "dx": ["type": "number"], "dy": ["type": "number"],
-        ], required: ["dy"]),
-        tool("type_text", "Type Unicode text (works in normal fields and macOS password prompts).", [
-            "text": ["type": "string"],
-        ], required: ["text"]),
+            "x": ["type": "number", "description": "Optional X pixel coordinate to scroll at."],
+            "y": ["type": "number", "description": "Optional Y pixel coordinate to scroll at."],
+            "dx": ["type": "number", "description": "Horizontal scroll delta."],
+            "dy": ["type": "number", "description": "Vertical scroll delta (negative scrolls down)."],
+        ], required: ["dy"], title: "Scroll Screen", readOnly: false, destructive: false, idempotent: false, openWorld: false),
+        tool("type_text", "Type Unicode text into the focused field or macOS password prompt.", [
+            "text": ["type": "string", "description": "Unicode text to type."],
+        ], required: ["text"], title: "Type Text", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("press_keys", "Press a key chord such as 'cmd+space', 'enter', 'cmd+shift+4', or 'esc'.", [
-            "keys": ["type": "string"],
-        ], required: ["keys"]),
-        tool("wait", "Wait a short duration in seconds (max 30).", [
-            "seconds": ["type": "number"],
-        ], required: ["seconds"]),
-        tool("screen_info", "Inspect online displays, lock state, frontmost app, and Accessibility status.", [:], required: []),
+            "keys": ["type": "string", "description": "Key name or '+'-joined chord."],
+        ], required: ["keys"], title: "Press Key Chord", readOnly: false, destructive: true, idempotent: false, openWorld: true),
+        tool("wait", "Pause briefly in seconds (0.05 to 30) while the UI updates.", [
+            "seconds": ["type": "number", "minimum": 0.05, "maximum": 30, "description": "Seconds to wait."],
+        ], required: ["seconds"], title: "Wait for UI", readOnly: true, destructive: false, idempotent: true, openWorld: false),
+        tool("screen_info", "Inspect online displays, lock state, frontmost app, and Accessibility status.", [:], required: [], title: "Get Screen & Host Info", readOnly: true, destructive: false, idempotent: true, openWorld: false),
         tool("act", "Run the built-in visual GUI agent loop to achieve a natural-language goal on this Mac.", [
-            "instruction": ["type": "string"],
-        ], required: ["instruction"]),
-        tool("ask", "Answer a question about the current Mac screen.", [
-            "question": ["type": "string"],
-        ], required: ["question"]),
+            "instruction": ["type": "string", "description": "Clear goal for the Mac visual agent."],
+        ], required: ["instruction"], title: "Run Visual GUI Goal", readOnly: false, destructive: true, idempotent: false, openWorld: true),
+        tool("ask", "Answer a question about what is currently visible on the Mac screen.", [
+            "question": ["type": "string", "description": "Question about the current screen."],
+        ], required: ["question"], title: "Ask About Screen", readOnly: true, destructive: false, idempotent: true, openWorld: false),
         tool("locate", "Locate a UI element on the current Mac screen and return its pixel center (x, y).", [
-            "description": ["type": "string"],
-        ], required: ["description"]),
+            "description": ["type": "string", "description": "Visual description of the target element."],
+        ], required: ["description"], title: "Locate UI Element", readOnly: true, destructive: false, idempotent: true, openWorld: false),
     ]
 
-    private static func tool(_ name: String, _ description: String, _ properties: [String: Any], required: [String]) -> [String: Any] {
+    private static func tool(
+        _ name: String,
+        _ description: String,
+        _ properties: [String: Any],
+        required: [String],
+        title: String,
+        readOnly: Bool,
+        destructive: Bool,
+        idempotent: Bool,
+        openWorld: Bool
+    ) -> [String: Any] {
         [
             "name": name,
+            "title": title,
             "description": description,
             "inputSchema": [
                 "type": "object",
                 "properties": properties,
                 "required": required,
+            ],
+            "annotations": [
+                "title": title,
+                "readOnlyHint": readOnly,
+                "destructiveHint": destructive,
+                "idempotentHint": idempotent,
+                "openWorldHint": openWorld,
             ],
         ]
     }

@@ -1,0 +1,14 @@
+{
+  "name": "DuoDeck",
+  "short_name": "DuoDeck",
+  "description": "Control your Mac from your iPhone, iPad, or iPhone Duo — with optional Remote Control (MCP) for AI agents.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#6d28d9",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "64x64", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon.png", "sizes": "1024x1024", "type": "image/png" }
+  ]
+}

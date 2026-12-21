@@ -68,6 +68,14 @@
       <li>If the macOS firewall blocks incoming connections, allow DuoDeck Host in System Settings › Network › Firewall.</li>
     </ul>
 
+    <h2 id="mcp">Remote Control (MCP) for AI Agents</h2>
+    <ul>
+      <li>Open <strong>DuoDeck Host › Assistant</strong> and turn on <strong>Remote Control (MCP)</strong>. Status should read <em>Connected to relay</em>.</li>
+      <li>Click <strong>Copy URL</strong> to get your private Streamable HTTP endpoint (<code>https://duodeck.megawebs.com/mcp/&lt;token&gt;</code>). You can also send the token as <code>Authorization: Bearer &lt;token&gt;</code> to <code>https://duodeck.megawebs.com/mcp</code>.</li>
+      <li>Press <strong>Esc twice</strong> on your Mac at any time to stop agent activity.</li>
+      <li>Discovery metadata: <a href="/.well-known/mcp.json">/.well-known/mcp.json</a>.</li>
+    </ul>
+
     <h2>Questions</h2>
     <div class="questions">
       <details>

@@ -8,14 +8,14 @@ import { WebSocketServer } from "ws";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "public");
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || "0.0.0.0";
-const version = process.env.DUODECK_VERSION || "1.5.0";
+const version = process.env.DUODECK_VERSION || "1.5.1";
 const commit = process.env.SOURCE_COMMIT || process.env.GIT_COMMIT_SHA || "unpublished";
 const assetVersion = encodeURIComponent(commit === "unpublished" ? version : commit);
 const mime = Object.freeze({
   ".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",
   ".png":"image/png",".svg":"image/svg+xml",".webp":"image/webp",".ico":"image/x-icon",
   ".woff2":"font/woff2",".txt":"text/plain; charset=utf-8",".xml":"application/xml; charset=utf-8",
-  ".json":"application/json; charset=utf-8",
+  ".json":"application/json; charset=utf-8",".webmanifest":"application/manifest+json; charset=utf-8",
 });
 const route = Object.freeze({
   "/": "/index.html",
@@ -132,7 +132,8 @@ async function handleMcpRequest(req, res, pathname) {
 
   const token = extractMcpToken(req, pathname);
   if (!token || token.length < 16 || token.length > 256) {
-    sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Missing or invalid MCP token." } });
+    res.setHeader("WWW-Authenticate", 'Bearer realm="DuoDeck MCP", error="invalid_token", error_description="Copy your per-Mac token from DuoDeck Host > Assistant > Remote Control (MCP)."');
+    sendJson(res, 401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Missing or invalid MCP token. Open DuoDeck Host > Assistant > Remote Control (MCP) to copy your private URL or Bearer token." } });
     return;
   }
 
@@ -261,6 +262,27 @@ const app = http.createServer(async (req,res)=>{
     res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Length":payload.byteLength,"Cache-Control":"no-store"});
     res.end(req.method==="HEAD"?undefined:payload);return;
   }
+  if (pathname === "/.well-known/mcp.json") {
+    const discovery = {
+      name: "duodeck",
+      title: "DuoDeck Remote Mac Control",
+      version,
+      transport: "streamable-http",
+      endpoint: "https://duodeck.megawebs.com/mcp",
+      auth: {
+        type: "bearer",
+        note: "Enable Remote Control (MCP) in DuoDeck Host > Assistant to generate a per-Mac token, then connect using Authorization: Bearer <token> or https://duodeck.megawebs.com/mcp/<token>.",
+      },
+      documentation: "https://duodeck.megawebs.com/support#mcp",
+      privacy: "https://duodeck.megawebs.com/privacy",
+      terms: "https://duodeck.megawebs.com/terms",
+      toolsCount: 14,
+    };
+    const payload = Buffer.from(JSON.stringify(discovery, null, 2), "utf8");
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": payload.byteLength, "Cache-Control": "public, max-age=300" });
+    res.end(req.method === "HEAD" ? undefined : payload);
+    return;
+  }
   if (pathname === "/robots.txt") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
     res.end(req.method === "HEAD" ? "" : "User-agent: *\nAllow: /\nDisallow: /mcp/\nSitemap: https://duodeck.megawebs.com/sitemap.xml\n");
@@ -268,7 +290,7 @@ const app = http.createServer(async (req,res)=>{
   }
   if (pathname === "/sitemap.xml") {
     res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8" });
-    res.end(req.method === "HEAD" ? "" : '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://duodeck.megawebs.com/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url><url><loc>https://duodeck.megawebs.com/support</loc><changefreq>monthly</changefreq><priority>0.8</priority></url><url><loc>https://duodeck.megawebs.com/privacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url><url><loc>https://duodeck.megawebs.com/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url></urlset>');
+    res.end(req.method === "HEAD" ? "" : '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://duodeck.megawebs.com/</loc><lastmod>2026-12-21</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url><url><loc>https://duodeck.megawebs.com/support</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url><url><loc>https://duodeck.megawebs.com/privacy</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url><url><loc>https://duodeck.megawebs.com/terms</loc><lastmod>2026-12-21</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url></urlset>');
     return;
   }
   const mapped = route[pathname] ?? pathname;

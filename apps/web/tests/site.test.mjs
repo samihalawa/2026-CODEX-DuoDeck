@@ -32,7 +32,7 @@ test("health supplies actual product identity and no secrets",async()=>{
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.status,"ok");assert.equal(body.product,"DuoDeck");
-  assert.equal(body.version,"1.5.0");assert.equal(body.commit,"web-cache-test");
+  assert.equal(body.version,"1.5.1");assert.equal(body.commit,"web-cache-test");
   assert.equal(body.sourceCommit,"web-cache-test");
   assert.equal("token" in body,false);
   assert.equal(response.headers.get("cache-control"),"no-store");
@@ -200,4 +200,15 @@ test("robots and sitemap routes use correct origin",async()=>{
   const sitemap=await (await fetch(origin+"/sitemap.xml")).text();
   assert.match(sitemap,/https:\/\/duodeck\.megawebs\.com\//);
   assert.match(sitemap,/https:\/\/duodeck\.megawebs\.com\/support/);
+});
+test("manifest and MCP discovery endpoints return valid JSON",async()=>{
+  const manifest=await fetch(origin+"/site.webmanifest");
+  assert.equal(manifest.status,200);
+  const m=await manifest.json();
+  assert.equal(m.name,"DuoDeck");
+  const disc=await fetch(origin+"/.well-known/mcp.json");
+  assert.equal(disc.status,200);
+  const d=await disc.json();
+  assert.equal(d.name,"duodeck");
+  assert.equal(d.transport,"streamable-http");
 });

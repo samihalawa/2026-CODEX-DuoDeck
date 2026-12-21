@@ -25,6 +25,9 @@
   <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__">
   <link rel="icon" href="/favicon.png?v=__ASSET_VERSION__" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=__ASSET_VERSION__">
+  <link rel="manifest" href="/site.webmanifest?v=__ASSET_VERSION__">
+  <meta name="author" content="Agents AI Ltd.">
+  <meta property="og:image:alt" content="DuoDeck controlling a MacBook from an unfolded iPhone Duo">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -32,16 +35,27 @@
       {
         "@type": "SoftwareApplication",
         "name": "DuoDeck",
+        "softwareVersion": "1.5.1",
         "operatingSystem": "iOS 17+, iPadOS 17+, macOS 14+",
         "applicationCategory": "UtilitiesApplication",
         "url": "https://duodeck.megawebs.com/",
+        "image": "https://duodeck.megawebs.com/og-image.png",
+        "screenshot": "https://duodeck.megawebs.com/images/hero-duo.webp",
+        "featureList": [
+          "Low-latency Mac screen mirroring to iPhone, iPad, and iPhone Duo",
+          "Remote macOS lock screen capture and unlock",
+          "Touch, trackpad, keyboard, and custom shortcut decks",
+          "Built-in visual Assistant with local and cloud models",
+          "Streamable HTTP MCP server with 14 annotated tools for Claude, ChatGPT, Codex, Cursor, and Midscene"
+        ],
         "downloadUrl": "https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg",
         "installUrl": "https://apps.apple.com/app/id6816359860",
         "license": "https://github.com/samihalawa/2026-CODEX-DuoDeck/blob/main/LICENSE",
         "publisher": {
           "@type": "Organization",
           "name": "Agents AI Ltd.",
-          "url": "https://duodeck.megawebs.com/",
+          "url": "https://megawebs.com/",
+          "logo": "https://duodeck.megawebs.com/icon.png",
           "email": "support@megawebs.com"
         },
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
