@@ -8,6 +8,8 @@ struct AssistantPane: View {
     @State private var confirmRotate = false
     @State private var confirmRevoke = false
     @State private var copiedLabel: String?
+    @State private var draft = ""
+    @State private var controlsMac = true
 
     private var selectedSourceInfo: AgentModelSourceInfo? {
         agent.sources.first(where: { $0.id == agent.selection.source })
@@ -15,6 +17,51 @@ struct AssistantPane: View {
 
     var body: some View {
         Form {
+            Section("Assistant") {
+                if agent.conversation.isEmpty {
+                    Text("Ask a question or tell DuoDeck what to do on this Mac.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(agent.conversation) { entry in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.fromUser ? "You" : "DuoDeck")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                        Text(entry.text).textSelection(.enabled)
+                                    }
+                                    .id(entry.id)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 180)
+                        .onChange(of: agent.conversation.last?.id) { _, id in
+                            if let id { proxy.scrollTo(id, anchor: .bottom) }
+                        }
+                    }
+                }
+                HStack {
+                    Picker("Mode", selection: $controlsMac) {
+                        Text("Control").tag(true)
+                        Text("Chat").tag(false)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    TextField(controlsMac ? "Tell your Mac what to do…" : "Message Assistant…", text: $draft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(sendDraft)
+                    if agent.runningPrompt {
+                        ProgressView().controlSize(.small)
+                        Button("Stop") { agent.stopActiveRun() }
+                    } else {
+                        Button("Send", action: sendDraft)
+                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
             Section {
                 Toggle("Enable Remote Control (MCP)", isOn: $agent.mcpEnabled)
                 LabeledContent("Relay Status") {
@@ -28,11 +75,6 @@ struct AssistantPane: View {
                 }
                 Toggle("Allow at Lock Screen", isOn: $agent.allowAtLockScreen)
                     .help("Permits MCP and Assistant actions on the login/unlock screen so password prompts can be completed remotely. Never allows access to another user's console.")
-                if agent.runningPrompt {
-                    Button("Stop Assistant", role: .destructive) {
-                        agent.stopActiveRun()
-                    }
-                }
             } header: {
                 Text("Remote Control (MCP)")
             } footer: {
@@ -173,6 +215,14 @@ struct AssistantPane: View {
         } message: {
             Text("Remote control will turn off and the stored token will be deleted from the Keychain.")
         }
+    }
+
+    private func sendDraft() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !agent.runningPrompt else { return }
+        draft = ""
+        if controlsMac { agent.runPrompt(text: text) }
+        else { agent.runChat(text: text) }
     }
 
     private var statusColor: Color {

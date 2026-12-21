@@ -7,6 +7,7 @@ import Foundation
 public struct AgentCommand: Codable, Equatable, Sendable {
     public enum Action: String, Codable, Sendable {
         case prompt
+        case chat
         case stop
         case getConfig
         case setModel
@@ -83,10 +84,12 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
     public var selectedModel: String
     public var customBaseURL: String
     public var running: Bool
+    public var supportsChat: Bool?
     public var sources: [SourceItem]
 
     public init(mcpEnabled: Bool, relayStatus: String, mcpURL: String, allowAtLockScreen: Bool,
-                selectedSource: String, selectedModel: String, customBaseURL: String, running: Bool, sources: [SourceItem]) {
+                selectedSource: String, selectedModel: String, customBaseURL: String, running: Bool,
+                supportsChat: Bool? = nil, sources: [SourceItem]) {
         self.mcpEnabled = mcpEnabled
         self.relayStatus = relayStatus
         self.mcpURL = mcpURL
@@ -95,6 +98,25 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
         self.selectedModel = selectedModel
         self.customBaseURL = customBaseURL
         self.running = running
+        self.supportsChat = supportsChat
         self.sources = sources
+    }
+}
+
+
+/// Host → client (kind 49). Coordinates, when present, are fractions of the current stream.
+public struct AutomationActivity: Codable, Equatable, Sendable {
+    public enum Action: String, Codable, Sendable {
+        case click, drag, scroll, typing, moving
+    }
+
+    public let action: Action
+    public let x: Double?
+    public let y: Double?
+
+    public init(action: Action, x: Double? = nil, y: Double? = nil) {
+        self.action = action
+        self.x = x
+        self.y = y
     }
 }

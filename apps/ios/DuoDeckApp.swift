@@ -6,6 +6,7 @@ struct DuoDeckApp: App {
     @UIApplicationDelegateAdaptor(DuoDeckAppDelegate.self) var appDelegate
 
     init() {
+        BackScreenMode.migrate()
         // The session's inline tips (TipKit), one per session start.
         SessionTips.configure()
     }

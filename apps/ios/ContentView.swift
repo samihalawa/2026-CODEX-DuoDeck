@@ -654,6 +654,14 @@ struct LayoutHarness: View {
         }
         .ignoresSafeArea()
         .statusBar(hidden: true)
+        .task {
+            // DEBUG-only visual fixture. Exercise the same overlay as a live activity packet.
+            guard !spec.live, UserDefaults.standard.bool(forKey: "DuoDeckAutomationPreview") else { return }
+            for target in [0.32, 0.53, 0.67] {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                mock.receiveAutomationActivity(AutomationActivity(action: .click, x: target, y: 0.48))
+            }
+        }
         // The iPad's menu bar follows the client this frame shows, as the app's does.
         .background(WindowSessionObserver(client: spec.live ? live : mock))
         .onAppear {

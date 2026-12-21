@@ -8,6 +8,7 @@ struct AssistantPanel: View {
     @ObservedObject var client: StreamClient
     @Binding var state: DisplayState
     let kb: CGFloat
+    let availableHeight: CGFloat
     let foldInfo: FoldInfo
 
     enum DisplayState: Equatable {
@@ -19,7 +20,7 @@ struct AssistantPanel: View {
     @State private var draft = ""
     @State private var pillOffset: CGSize = .zero
     @State private var dragBase: CGSize = .zero
-    @State private var queuedPrompts: [String] = []
+    @State private var controlsMac = true
     @FocusState private var inputFocused: Bool
 
     var body: some View {
@@ -101,6 +102,14 @@ struct AssistantPanel: View {
                     ProgressView().controlSize(.small).padding(.leading, 4)
                 }
                 Spacer()
+                if client.agentConfig?.supportsChat == true {
+                    Picker("Assistant mode", selection: $controlsMac) {
+                        Text("Control").tag(true)
+                        Text("Chat").tag(false)
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(client.agentRunning)
+                }
                 if client.agentRunning {
                     Button("Stop") { client.stopAgent() }
                         .font(.subheadline.weight(.medium))
@@ -171,7 +180,7 @@ struct AssistantPanel: View {
             Divider()
 
             HStack(spacing: 8) {
-                TextField(client.agentRunning ? "Queue next instruction…" : "Tell your Mac what to do…", text: $draft)
+                TextField(controlsMac ? "Tell your Mac what to do…" : "Message Assistant…", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.subheadline)
                     .submitLabel(.send)
@@ -185,41 +194,37 @@ struct AssistantPanel: View {
                         .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.accentColor)
                 }
                 .buttonStyle(.plain)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.connected)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.connected || client.agentRunning)
                 .accessibilityLabel("Send instruction")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
         .frame(maxWidth: foldInfo.band != nil ? 380 : 520)
-        .frame(height: 260)
+        .frame(height: min(320, max(0, availableHeight - 20)))
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+        .onAppear { client.sendAgentCommand(AgentCommand(action: .getConfig)) }
+        .onChange(of: client.agentConfig?.supportsChat) { _, supportsChat in
+            if supportsChat != true { controlsMac = true }
+        }
         .onChange(of: client.agentRunning) { _, running in
-            if running, state == .expanded {
+            if running, controlsMac, state == .expanded {
                 // Shrink automatically while actions run so the user can watch the Mac desktop.
                 inputFocused = false
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.88)) {
                     state = .compact
                 }
-            } else if !running, let next = queuedPrompts.first {
-                queuedPrompts.removeFirst()
-                client.sendAgentPrompt(next)
             }
         }
     }
 
     private func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, client.connected else { return }
+        guard !trimmed.isEmpty, client.connected, !client.agentRunning else { return }
         draft = ""
-        if client.agentRunning {
-            queuedPrompts.append(trimmed)
-            client.agentEvents.append(AgentWireEvent(runID: "queue", kind: "step", text: "Queued: \(trimmed)"))
-        } else {
-            client.sendAgentPrompt(trimmed)
-        }
+        client.sendAgentPrompt(trimmed, control: controlsMac)
     }
 
     private func icon(for kind: String) -> String {
@@ -245,9 +250,15 @@ struct AssistantPanel: View {
 struct AssistantSettingsView: View {
     @ObservedObject var client: StreamClient
     @State private var copiedTag: String?
+    @AppStorage(StreamClient.automationActivityKey) private var showAutomationActivity = false
 
     var body: some View {
         List {
+            Section {
+                Toggle("Show Automation Activity", isOn: $showAutomationActivity)
+            } footer: {
+                Text("Briefly marks clicks and other Assistant or plugin activity on your stream.")
+            }
             if !client.connected {
                 Section {
                     ContentUnavailableView(

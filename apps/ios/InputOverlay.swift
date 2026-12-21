@@ -165,7 +165,7 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
     /// end go out. A pan whose stroke the picture took sends nothing at all.
     private var fingerScroll = false
     /// How finger touches on the picture behave (full-screen invisible Trackpad by default vs Direct Touch).
-    var trackingMode: ScreenTrackingMode = .trackpad {
+    var trackingMode: ScreenTrackingMode = .direct {
         didSet {
             guard trackingMode != oldValue else { return }
             updateTrackingModeState()
@@ -438,9 +438,6 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
         if isPad {
             padAdoptAnchor()
             setOwnPointer(pad.cursor, .trackpad)
-            if window != nil, videoSize != .zero {
-                send(.pointer(.move, x: Double(pad.cursor.x), y: Double(pad.cursor.y)))
-            }
         } else {
             setOwnPointer(nil, .none)
         }
@@ -473,6 +470,7 @@ final class InputOverlayView: UIView, UITextInput, UIGestureRecognizerDelegate {
             trackLive = false
             trackMovedForPrecision = false
             cancelPrecisionZoom(restore: true)
+            padCatchUp()
             trackStart = tracker.location(in: self)
             trackLast = trackStart
             precisionDwellAnchor = trackStart

@@ -83,7 +83,6 @@ struct LayoutSettingsView: View {
     @AppStorage(SessionPreferences.hideBarAutomatically) private var hideBar = SessionPreferences.hideBarAutomaticallyDefault
     @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
-    @AppStorage(BackMirrorStyle.key) private var mirrorStyle = BackMirrorStyle.smart.rawValue
     @Environment(\.duoEnvironment) private var duo
 
     private var isDuo: Bool { duo.hinge != .unknown }
@@ -106,13 +105,6 @@ struct LayoutSettingsView: View {
                         ForEach(BackScreenMode.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.menu)
-                    if BackScreenMode.stored(backScreen) == .mirror {
-                        Picker("Mirror Style", selection: Binding(get: { BackMirrorStyle.stored(mirrorStyle) },
-                                                                  set: { mirrorStyle = $0.rawValue })) {
-                            ForEach(BackMirrorStyle.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.menu)
-                    }
                 } header: {
                     Text("iPhone Duo")
                 } footer: {

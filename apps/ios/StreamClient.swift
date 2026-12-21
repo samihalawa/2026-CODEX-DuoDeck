@@ -293,6 +293,14 @@ final class StreamClient: ObservableObject {
     /// announces it.
     @Published var settingsRefusals = 0
     /// DuoDeck Assistant state (kinds 46, 47, 48).
+    static let automationActivityKey = "DuoDeck.showAutomationActivity"
+    @Published private(set) var automationMarker: AutomationMarker?
+    struct AutomationMarker: Identifiable {
+        let id = UUID()
+        let activity: AutomationActivity
+        let receivedAt = CACurrentMediaTime()
+    }
+    var automationFocus: (point: CGPoint, at: CFTimeInterval)?
     @Published var agentEvents: [AgentWireEvent] = []
     @Published var agentConfig: AgentConfigSnapshot?
     @Published var agentRunning = false
@@ -1136,18 +1144,28 @@ final class StreamClient: ObservableObject {
 
     // MARK: - DuoDeck Assistant & MCP (kinds 46, 47, 48)
 
+    func receiveAutomationActivity(_ activity: AutomationActivity) {
+        if let x = activity.x, let y = activity.y,
+           (0...1).contains(x), (0...1).contains(y) {
+            self.automationFocus = (CGPoint(x: x, y: y), CACurrentMediaTime())
+        }
+        if UserDefaults.standard.bool(forKey: Self.automationActivityKey) {
+            self.automationMarker = AutomationMarker(activity: activity)
+        }
+    }
+
     func sendAgentCommand(_ command: AgentCommand) {
         guard connected else { return }
         send(.agentCommand, payload: Wire.encode(command))
     }
 
-    func sendAgentPrompt(_ text: String) {
+    func sendAgentPrompt(_ text: String, control: Bool = true) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, connected else { return }
         let runID = UUID().uuidString
         agentRunning = true
         agentEvents.append(AgentWireEvent(runID: runID, kind: "step", text: "You: \(trimmed)"))
-        sendAgentCommand(AgentCommand(action: .prompt, id: runID, text: trimmed))
+        sendAgentCommand(AgentCommand(action: control ? .prompt : .chat, id: runID, text: trimmed))
     }
 
     func stopAgent() {
@@ -4213,6 +4231,8 @@ final class StreamClient: ObservableObject {
     /// and again on `queue`, behind anything of the old connection still being handled there, so no
     /// late report of it outlives the reset. Main thread.
     private func resetPointerFeed() {
+        automationFocus = nil
+        automationMarker = nil
         pointerFeed.reset()
         queue.async {
             self.pointerFeed.reset()
@@ -4626,6 +4646,13 @@ final class StreamClient: ObservableObject {
                 // A replaced connection's answer must not settle, or describe, the next one's menus.
                 guard self.connection === from else { return }
                 self.receiveMenus(menu)
+            }
+        case .automationActivity:
+            guard let activity = Wire.decode(AutomationActivity.self, from: data) else { return }
+            let from = connection
+            DispatchQueue.main.async {
+                guard self.connection === from else { return }
+                self.receiveAutomationActivity(activity)
             }
         case .agentEvent:
             guard let ev = Wire.decode(AgentWireEvent.self, from: data) else { return }

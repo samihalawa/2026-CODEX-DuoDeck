@@ -33,9 +33,9 @@ package final class AgentRunner: @unchecked Sendable {
         self.surface = surface
     }
 
-    package func stopActive() {
+    package func stopActive(runID: String? = nil) {
         lock.lock()
-        if let id = activeRunID { cancelledRunIDs.insert(id) }
+        if let id = activeRunID, runID == nil || id == runID { cancelledRunIDs.insert(id) }
         lock.unlock()
     }
 
@@ -45,8 +45,12 @@ package final class AgentRunner: @unchecked Sendable {
         return cancelledRunIDs.contains(runID)
     }
 
-    private func beginRun(_ runID: String) {
+    private func beginRun(_ runID: String) -> Bool {
         lock.lock()
+        guard activeRunID == nil else {
+            lock.unlock()
+            return false
+        }
         activeRunID = runID
         cancelledRunIDs.remove(runID)
         lock.unlock()
@@ -54,6 +58,7 @@ package final class AgentRunner: @unchecked Sendable {
             ControllingIndicator.shared.show { [weak self] in self?.stopActive() }
             self?.installEscMonitor()
         }
+        return true
     }
 
     private func endRun(_ runID: String) {
@@ -99,36 +104,40 @@ package final class AgentRunner: @unchecked Sendable {
         selection: AgentModelSelection,
         onEvent: @escaping @Sendable (AgentStepEvent) -> Void
     ) async -> (summary: String, steps: [String], finalScreenshot: ControlSurface.Screenshot?, succeeded: Bool) {
-        beginRun(runID)
+        guard !Task.isCancelled, beginRun(runID) else {
+            return ("Assistant is already working or this request was stopped.", [], nil, false)
+        }
         defer { endRun(runID) }
 
         var history: [String] = []
-        let normalized = ModelClient.usesNormalized1000Coords(selection)
-        let coordHint = normalized
-            ? "Return coordinates normalized to 0..1000 (x=0 left, x=1000 right, y=0 top, y=1000 bottom)."
-            : "Return coordinates in exact screenshot pixels (0..width, 0..height)."
+        var selectedWorker = selection
+        func system(for worker: AgentModelSelection) -> String {
+            let coordHint = ModelClient.usesNormalized1000Coords(worker)
+                ? "Return coordinates normalized to 0..1000 (x=0 left, x=1000 right, y=0 top, y=1000 bottom)."
+                : "Return coordinates in exact screenshot pixels (0..width, 0..height)."
+            return """
+            You control a macOS computer visually by inspecting screenshots and returning ONE JSON action object per turn.
+            Output STRICT JSON ONLY — no markdown fences, no commentary outside JSON.
+            \(coordHint)
+            Allowed actions:
+            - {"thought":"...","action":"click","x":N,"y":N}
+            - {"thought":"...","action":"double_click","x":N,"y":N}
+            - {"thought":"...","action":"right_click","x":N,"y":N}
+            - {"thought":"...","action":"drag","x":N,"y":N,"to_x":N,"to_y":N}
+            - {"thought":"...","action":"scroll","x":N,"y":N,"dx":N,"dy":N}
+            - {"thought":"...","action":"type","text":"..."}
+            - {"thought":"...","action":"keys","keys":"cmd+space"}
+            - {"thought":"...","action":"wait","seconds":1}
+            - {"thought":"...","action":"done","answer":"short summary of what was achieved"}
+            - {"thought":"...","action":"fail","answer":"why it could not be done"}
+            Never echo passwords in thoughts or answers. Use the current screenshot to confirm the requested outcome. Wait only when the screen shows an ongoing transition.
+            """
 
-        let system = """
-        You control a macOS computer visually by inspecting screenshots and returning ONE JSON action object per turn.
-        Output STRICT JSON ONLY — no markdown fences, no commentary outside JSON.
-        \(coordHint)
-        Allowed actions:
-        - {"thought":"...","action":"click","x":N,"y":N}
-        - {"thought":"...","action":"double_click","x":N,"y":N}
-        - {"thought":"...","action":"right_click","x":N,"y":N}
-        - {"thought":"...","action":"drag","x":N,"y":N,"to_x":N,"to_y":N}
-        - {"thought":"...","action":"scroll","x":N,"y":N,"dx":N,"dy":N}
-        - {"thought":"...","action":"type","text":"..."}
-        - {"thought":"...","action":"keys","keys":"cmd+space"}
-        - {"thought":"...","action":"wait","seconds":1}
-        - {"thought":"...","action":"done","answer":"short summary of what was achieved"}
-        - {"thought":"...","action":"fail","answer":"why it could not be done"}
-        Never echo passwords in thoughts or answers. Use the current screenshot to confirm the requested outcome. Wait only when the screen shows an ongoing transition.
-        """
+        }
 
         var lastShot: ControlSurface.Screenshot?
         for step in 1...Self.maxSteps {
-            if isCancelled(runID) {
+            if Task.isCancelled || isCancelled(runID) {
                 let msg = "Stopped by user."
                 onEvent(AgentStepEvent(runID: runID, kind: "done", text: msg))
                 return (msg, history, lastShot, false)
@@ -156,14 +165,21 @@ package final class AgentRunner: @unchecked Sendable {
 
             let rawReply: String
             do {
-                rawReply = try await ModelClient.complete(selection: selection, system: system, userPrompt: prompt, jpegData: shot.jpegData)
+                let output = try await ModelClient.completeVision(selection: selectedWorker, prompt: prompt,
+                                                                  jpegData: shot.jpegData, system: system(for:))
+                if output.selection.source != selectedWorker.source || output.selection.model != selectedWorker.model {
+                    onEvent(AgentStepEvent(runID: runID, kind: "step",
+                                           text: "The selected worker rejected images. Continuing with local Gemma."))
+                }
+                selectedWorker = output.selection
+                rawReply = output.text
             } catch {
                 let msg = "Model error: \(error.localizedDescription)"
                 onEvent(AgentStepEvent(runID: runID, kind: "error", text: msg))
                 return (msg, history, shot, false)
             }
 
-            if isCancelled(runID) {
+            if Task.isCancelled || isCancelled(runID) {
                 let msg = "Stopped by user."
                 onEvent(AgentStepEvent(runID: runID, kind: "done", text: msg))
                 return (msg, history, shot, false)
@@ -176,6 +192,7 @@ package final class AgentRunner: @unchecked Sendable {
                 continue
             }
 
+            let normalized = ModelClient.usesNormalized1000Coords(selectedWorker)
             let thought = (action["thought"] as? String) ?? ""
             func px(_ key: String, axis: Double) -> Double {
                 let raw = (action[key] as? NSNumber)?.doubleValue ?? 0
@@ -265,21 +282,23 @@ package final class AgentRunner: @unchecked Sendable {
     package func ask(question: String, selection: AgentModelSelection) async throws -> String {
         let shot = try await surface.screenshot()
         let system = "Answer the user's question about this macOS screenshot accurately and concisely."
-        return try await ModelClient.complete(selection: selection, system: system, userPrompt: question, jpegData: shot.jpegData)
+        return try await ModelClient.completeVision(selection: selection, prompt: question, jpegData: shot.jpegData) { _ in system }.text
     }
 
     package func locate(description: String, selection: AgentModelSelection) async throws -> (x: Int, y: Int, width: Int, height: Int, found: Bool) {
         let shot = try await surface.screenshot()
-        let normalized = ModelClient.usesNormalized1000Coords(selection)
-        let coordHint = normalized
-            ? "Use 0..1000 normalized coordinates."
-            : "Use exact pixel coordinates in \(shot.width)x\(shot.height)."
-        let system = """
-        Find the UI element described by the user on this macOS screenshot.
-        \(coordHint)
-        Respond with STRICT JSON ONLY: {"found":true,"x":N,"y":N} or {"found":false}.
-        """
-        let reply = try await ModelClient.complete(selection: selection, system: system, userPrompt: "Locate: \(description)", jpegData: shot.jpegData)
+        let output = try await ModelClient.completeVision(selection: selection, prompt: "Locate: \(description)",
+                                                          jpegData: shot.jpegData) { worker in
+            let coordHint = ModelClient.usesNormalized1000Coords(worker)
+                ? "Use 0..1000 normalized coordinates."
+                : "Use exact pixel coordinates in \(shot.width)x\(shot.height)."
+            return """
+            Find the described element in this macOS screenshot. \(coordHint)
+            Respond with STRICT JSON ONLY: {"found":true,"x":N,"y":N} or {"found":false}.
+            """
+        }
+        let normalized = ModelClient.usesNormalized1000Coords(output.selection)
+        let reply = output.text
         guard let obj = Self.parseJSONObject(reply), (obj["found"] as? Bool) == true,
               let rawX = (obj["x"] as? NSNumber)?.doubleValue,
               let rawY = (obj["y"] as? NSNumber)?.doubleValue else {

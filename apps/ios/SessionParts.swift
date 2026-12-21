@@ -303,7 +303,6 @@ struct MoreMenu: View {
     var onTouch: () -> Void = {}
     @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.trackpad.rawValue
     @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
-    @AppStorage(BackMirrorStyle.key) private var mirrorStyle = BackMirrorStyle.smart.rawValue
     @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @Environment(\.duoEnvironment) private var duo
 
@@ -336,14 +335,6 @@ struct MoreMenu: View {
                     Label("Back Screen", systemImage: "iphone.gen3")
                 }
                 .pickerStyle(.menu)
-                if BackScreenMode.stored(backScreen) == .mirror {
-                    Picker(selection: Binding(get: { BackMirrorStyle.stored(mirrorStyle).rawValue }, set: { onTouch(); mirrorStyle = $0 })) {
-                        ForEach(BackMirrorStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                    } label: {
-                        Label("Mirror Style", systemImage: "arrow.up.left.and.arrow.down.right")
-                    }
-                    .pickerStyle(.menu)
-                }
             }
             Toggle(isOn: $showTrackpadArea) {
                 Label("Show Trackpad Area", systemImage: "rectangle.bottomthird.inset.filled")

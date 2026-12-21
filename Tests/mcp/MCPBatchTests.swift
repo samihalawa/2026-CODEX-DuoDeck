@@ -53,6 +53,17 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(message.contains("sample-private-text"))
     }
 
+    func testNativeControlLeasePreventsOverlappingMCPInput() async throws {
+        let server = makeServer()
+        XCTAssertTrue(server.acquireDesktop())
+        defer { server.releaseDesktop() }
+        let (error, message) = try await batch(server, [
+            "steps": [["action": "wait", "seconds": 0.05]], "screenshot": false,
+        ])
+        XCTAssertTrue(error)
+        XCTAssertTrue(message.contains("did not run"))
+    }
+
     func testSecureFieldRequiresSpecificApp() async throws {
         let (error, message) = try await batch(makeServer(), [
             "require_secure_field": true,

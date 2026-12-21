@@ -16,7 +16,7 @@ import StreamProtocol
 
 /// What the back screen does during a session.
 enum BackScreenMode: String, CaseIterable, Identifiable {
-    case off, mirror, trackpad, zoom
+    case off, mirror, mirrorSmart, trackpad, zoom
 
     static let key = "DuoDeck.backScreen"
 
@@ -26,6 +26,7 @@ enum BackScreenMode: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "Off"
         case .mirror: return "Mirror"
+        case .mirrorSmart: return "Mirror Smart"
         case .trackpad: return "Trackpad"
         case .zoom: return "Zoom"
         }
@@ -35,34 +36,30 @@ enum BackScreenMode: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "rectangle.slash"
         case .mirror: return "rectangle.on.rectangle"
+        case .mirrorSmart: return "arrow.up.left.and.arrow.down.right"
         case .trackpad: return "rectangle.and.hand.point.up.left"
         case .zoom: return "plus.magnifyingglass"
         }
     }
 
-    /// The stored mode; the retired "Mirror · Fill Screen" reads as Mirror (smart zoom-fill).
     static func stored(_ raw: String?) -> BackScreenMode {
-        if raw == "mirrorFill" { return .mirror }
+        if raw == "mirrorFill" { return .mirrorSmart }
         return BackScreenMode(rawValue: raw ?? "") ?? .off
     }
 
-    static var current: BackScreenMode { stored(UserDefaults.standard.string(forKey: key)) }
-}
-
-/// How the outer screen mirrors the Mac when `BackScreenMode` is `.mirror`.
-enum BackMirrorStyle: String, CaseIterable, Identifiable {
-    /// Smart mirror (default): fills the whole outer screen whatever the orientation mismatch,
-    /// zooms smoothly around the pointer while moving, and eases back out when idle.
-    case smart
-    /// Shows the entire Mac screen fitted inside the outer screen.
-    case whole
-
-    static let key = "DuoDeck.backMirrorStyle"
-    var id: String { rawValue }
-    var title: String { self == .smart ? "Smart" : "Whole screen" }
-    static func stored(_ raw: String?) -> BackMirrorStyle {
-        BackMirrorStyle(rawValue: raw ?? "") ?? .smart
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        let migration = "DuoDeck.backScreenModesMigrated"
+        guard !defaults.bool(forKey: migration) else { return }
+        let raw = defaults.string(forKey: key)
+        let legacyStyle = "DuoDeck.backMirrorStyle"
+        if raw == "mirrorFill" || (raw == "mirror" && defaults.string(forKey: legacyStyle) != "whole") {
+            defaults.set(mirrorSmart.rawValue, forKey: key)
+        }
+        defaults.removeObject(forKey: legacyStyle)
+        defaults.set(true, forKey: migration)
     }
+
+    static var current: BackScreenMode { stored(UserDefaults.standard.string(forKey: key)) }
 }
 
 // MARK: - Camera
@@ -267,14 +264,12 @@ struct BackScreenHost: ViewModifier {
 struct BackScreenSurface: View {
     @ObservedObject var client: StreamClient
     @AppStorage(BackScreenMode.key) private var raw = BackScreenMode.off.rawValue
-    @AppStorage(BackMirrorStyle.key) private var mirrorStyleRaw = BackMirrorStyle.smart.rawValue
     @AppStorage(SessionPreferences.pointerSpeed) private var speed = 1.25
     @AppStorage(SessionPreferences.haptics) private var haptics = true
     /// The trackpad's hint shows until the first touch on it.
     @State private var padUsed = false
 
     private var mode: BackScreenMode { BackScreenMode.stored(raw) }
-    private var mirrorStyle: BackMirrorStyle { BackMirrorStyle.stored(mirrorStyleRaw) }
 
     /// Content drawn flat (BackScreen page): black ground, system type in white, nothing else.
     var body: some View {
@@ -284,7 +279,10 @@ struct BackScreenSurface: View {
             case .off:
                 EmptyView()
             case .mirror:
-                BackMirror(client: client, fill: mirrorStyle == .smart, smartZoom: mirrorStyle == .smart)
+                BackMirror(client: client, fill: false, smartZoom: false)
+                    .id("back-mirror-layer")
+            case .mirrorSmart:
+                BackMirror(client: client, fill: true, smartZoom: true)
                     .id("back-mirror-layer")
             case .trackpad:
                 if !padUsed {
@@ -342,6 +340,7 @@ private struct BackMirror: UIViewRepresentable {
     func makeUIView(context: Context) -> BackMirrorView {
         let view = BackMirrorView()
         view.source = client.displayView
+        view.automationFocus = { [weak client] in client?.automationFocus }
         view.smartZoom = smartZoom
         view.fill = fill
         view.videoSize = client.videoSize
@@ -350,6 +349,7 @@ private struct BackMirror: UIViewRepresentable {
 
     func updateUIView(_ view: BackMirrorView, context: Context) {
         view.source = client.displayView
+        view.automationFocus = { [weak client] in client?.automationFocus }
         view.smartZoom = smartZoom
         view.fill = fill
         view.videoSize = client.videoSize
@@ -389,6 +389,7 @@ final class BackMirrorView: UIView {
     /// Dynamic zoom factor above aspect-fill (1.0 when idle, easing up to ~1.6 while moving).
     private var zoomScale: CGFloat = 1.0
     private var zoomVelocity: CGFloat = 0
+    var automationFocus: (() -> (point: CGPoint, at: CFTimeInterval)?)?
     private var lastRawPointer: CGPoint = CGPoint(x: 0.5, y: 0.5)
     private var moveStartedAt: CFTimeInterval = 0
     private var lastMovedAt: CFTimeInterval = 0
@@ -445,7 +446,7 @@ final class BackMirrorView: UIView {
         if fill && window != nil {
             if link == nil {
                 let link = CADisplayLink(target: self, selector: #selector(step))
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
                 link.add(to: .main, forMode: .common)
                 self.link = link
             }
@@ -468,7 +469,9 @@ final class BackMirrorView: UIView {
         let dt: CGFloat = lastTick > 0 ? CGFloat(min(max(now - lastTick, 1.0 / 120.0), 0.05)) : (1.0 / 60.0)
         lastTick = now
 
-        let raw = source?.pointerFraction ?? CGPoint(x: 0.5, y: 0.5)
+        let recent = automationFocus?()
+        let target = recent.flatMap { now - $0.at < 0.85 ? $0.point : nil }
+        let raw = target ?? source?.pointerFraction ?? CGPoint(x: 0.5, y: 0.5)
         let clamped = CGPoint(x: min(max(raw.x, 0), 1), y: min(max(raw.y, 0), 1))
         let movedDist = hypot(clamped.x - lastRawPointer.x, clamped.y - lastRawPointer.y)
         if movedDist > 0.004 {

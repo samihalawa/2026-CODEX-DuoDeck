@@ -6,12 +6,14 @@ package enum ModelClient {
     package enum ClientError: LocalizedError {
         case notConfigured(String)
         case requestFailed(String)
+        case imageUnsupported
         case emptyResponse
 
         package var errorDescription: String? {
             switch self {
             case .notConfigured(let msg): return msg
             case .requestFailed(let msg): return msg
+            case .imageUnsupported: return "This worker does not accept screen images. Select a vision-capable worker in DuoDeck Host › Assistant."
             case .emptyResponse: return "The model returned an empty response."
             }
         }
@@ -121,8 +123,11 @@ package enum ModelClient {
             throw ClientError.requestFailed("No HTTP response from model server.")
         }
         guard (200...299).contains(http.statusCode) else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            throw ClientError.requestFailed("HTTP \(http.statusCode): \(body.prefix(300))")
+            let body = String(data: data, encoding: .utf8)?.lowercased() ?? ""
+            if jpegData != nil && (body.contains("support image") || body.contains("image input")) {
+                throw ClientError.imageUnsupported
+            }
+            throw ClientError.requestFailed("The model server returned HTTP \(http.statusCode). Check the model and connection in DuoDeck Host › Assistant.")
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
@@ -131,6 +136,32 @@ package enum ModelClient {
             throw ClientError.emptyResponse
         }
         return content
+    }
+
+    /// Try the selected worker first. The same model ID can point at a text-only or vision
+    /// checkpoint, so the image capability comes from the worker's actual response.
+    package static func completeVision(
+        selection: AgentModelSelection,
+        prompt: String,
+        jpegData: Data,
+        system: (AgentModelSelection) -> String
+    ) async throws -> (text: String, selection: AgentModelSelection) {
+        do {
+            let text = try await complete(selection: selection, system: system(selection),
+                                          userPrompt: prompt, jpegData: jpegData)
+            return (text, selection)
+        } catch ClientError.imageUnsupported {
+            let models = await ModelCatalog.probeModelsEndpoint(ModelCatalog.gemmaBaseURL)
+                .filter { $0.lowercased().contains("gemma-4") && $0 != selection.model }
+            guard let model = models.first(where: { $0.lowercased().contains("e2b") }) ?? models.first else {
+                throw ClientError.imageUnsupported
+            }
+            try Task.checkCancellation()
+            let fallback = AgentModelSelection(source: .gemmaLocal, model: model)
+            let text = try await complete(selection: fallback, system: system(fallback),
+                                          userPrompt: prompt, jpegData: jpegData)
+            return (text, fallback)
+        }
     }
 
     private static func callAntigravity(model: String, system: String, prompt: String, jpegData: Data?) async throws -> String {

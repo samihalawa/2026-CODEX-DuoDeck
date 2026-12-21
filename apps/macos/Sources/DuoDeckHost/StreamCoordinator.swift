@@ -589,6 +589,7 @@ package final class StreamCoordinator {
                 self.routes[id] = nil
                 self.lastPairingWanted[id] = nil
                 self.connections[id] = nil
+                if !self.synthetic && self.appKitLoop { AgentManager.shared.sessionEnded(id) }
                 self.appsAndIconsSent.remove(id)
                 self.lastPublished[id] = nil
                 self.linkReports[id] = nil
@@ -842,6 +843,7 @@ package final class StreamCoordinator {
         if let testMenuLine { print(testMenuLine) }   // TEST ONLY, and only with DUODECK_TEST_MENU_PID set
         if config.sendAudio { audio.prepare() }       // the codec, loaded before the first chunk needs it
         server.start()
+        if !synthetic && appKitLoop { attachAssistantEvents() }
         remote?.apply(config)        // the remote door, when Remote Access is on (or a pairing window opens later)
         if promptForPermissions || CGPreflightScreenCaptureAccess() { await catalog.refreshWindows() }
         if let match = preselect?.lowercased(),
@@ -1634,22 +1636,59 @@ package final class StreamCoordinator {
 
     // MARK: - DuoDeck Assistant & MCP (kinds 46, 47, 48)
 
+    private func attachAssistantEvents() {
+        let agent = AgentManager.shared
+        agent.onDeviceEvent = { [weak self] ev, id in
+            guard let self, sessionPaired(id), let connection = connections[id] else { return }
+            let wire = AgentWireEvent(runID: ev.runID, kind: ev.kind, text: ev.text, jpegThumbBase64: ev.jpegThumbBase64)
+            let message = StreamMessage(kind: .agentEvent, timestamp: Date().timeIntervalSince1970,
+                                        isKeyframe: false, payload: Wire.encode(wire))
+            server.send(message, to: connection)
+        }
+        agent.surface.setActivityObserver { [weak self] action, point in
+            Task { @MainActor in self?.sendAutomationActivity(action, at: point) }
+        }
+    }
+
+    private func sendAssistantMessage(_ kind: StreamMessageKind, payload: Data) {
+        let message = StreamMessage(kind: kind, timestamp: Date().timeIntervalSince1970,
+                                    isKeyframe: false, payload: payload)
+        server.send(each: connections.compactMap { id, connection in
+            sessionPaired(id) ? (connection, message) : nil
+        })
+    }
+
+    private func sendAutomationActivity(_ action: AutomationActivity.Action, at point: CGPoint?) {
+        guard !connections.isEmpty, !lockReading.locked else { return }
+        // Typing and pointer sweeps can generate several events in one batch. Rate-limit those
+        // markers only; click and drag targets always remain available to observers.
+        let now = CFAbsoluteTimeGetCurrent()
+        if action == .typing || action == .moving {
+            guard now - lastAutomationMarker >= 0.15 else { return }
+        }
+        lastAutomationMarker = now
+        let fraction = point.flatMap { point in currentSourceRect().map { PointerControl.fraction(of: point, in: $0) } }
+        let marker = AutomationActivity(action: action,
+                                        x: fraction.flatMap { $0.inside ? $0.x : nil },
+                                        y: fraction.flatMap { $0.inside ? $0.y : nil })
+        sendAssistantMessage(.automationActivity, payload: Wire.encode(marker))
+    }
+
+    private var lastAutomationMarker: CFAbsoluteTime = 0
+
     private func handleAgentCommand(_ cmd: AgentCommand, from connection: NWConnection) {
         let id = ObjectIdentifier(connection)
         guard sessionPaired(id) else { return }
 
-        AgentManager.shared.onEventBroadcast = { [weak self] ev in
-            let wire = AgentWireEvent(runID: ev.runID, kind: ev.kind, text: ev.text, jpegThumbBase64: ev.jpegThumbBase64)
-            let data = Wire.encode(wire)
-            self?.server.broadcast(StreamMessage(kind: .agentEvent, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: data))
-        }
-
         switch cmd.action {
         case .prompt:
             guard let text = cmd.text, !text.isEmpty else { return }
-            AgentManager.shared.runPrompt(runID: cmd.id ?? UUID().uuidString, text: text)
+            AgentManager.shared.runPrompt(runID: cmd.id ?? UUID().uuidString, text: text, session: id)
+        case .chat:
+            guard let text = cmd.text, !text.isEmpty else { return }
+            AgentManager.shared.runChat(runID: cmd.id ?? UUID().uuidString, text: text, session: id)
         case .stop:
-            AgentManager.shared.stopActiveRun()
+            AgentManager.shared.stopDeviceRun(id)
         case .getConfig:
             sendAgentConfig(to: connection)
         case .setModel:
@@ -1685,7 +1724,8 @@ package final class StreamCoordinator {
             selectedSource: mgr.selection.source.rawValue,
             selectedModel: mgr.selection.model,
             customBaseURL: mgr.selection.customBaseURL,
-            running: mgr.runningPrompt,
+            running: mgr.isRunning(for: ObjectIdentifier(connection)),
+            supportsChat: true,
             sources: mgr.sources.map { src in
                 AgentConfigSnapshot.SourceItem(
                     id: src.id.rawValue,

@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import os
 import ScreenCaptureKit
+import StreamProtocol
 import UniformTypeIdentifiers
 
 /// Captures the Mac screen and injects mouse/keyboard events for MCP and the Assistant agent.
@@ -57,6 +58,17 @@ package final class ControlSurface: @unchecked Sendable {
     package static let jpegQuality: CGFloat = 0.75
 
     private let geometryLock = OSAllocatedUnfairLock<ScreenGeometry?>(initialState: nil)
+    private let activityObserver = OSAllocatedUnfairLock<(@Sendable (AutomationActivity.Action, CGPoint?) -> Void)?>(initialState: nil)
+
+    package func setActivityObserver(_ observer: (@Sendable (AutomationActivity.Action, CGPoint?) -> Void)?) {
+        activityObserver.withLock { $0 = observer }
+    }
+
+    private func report(_ action: AutomationActivity.Action, at point: CGPoint? = nil) {
+        let observer = activityObserver.withLock { $0 }
+        observer?(action, point)
+    }
+
     package var allowAtLockScreen: () -> Bool = { true }
 
     package init() {}
@@ -188,7 +200,7 @@ package final class ControlSurface: @unchecked Sendable {
         try checkAllowed()
         let g = try await ensureGeometry()
         let pt = g.globalPoint(x: x, y: y)
-        CGWarpMouseCursorPosition(pt)
+        report(.moving, at: pt)
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
 
@@ -201,14 +213,14 @@ package final class ControlSurface: @unchecked Sendable {
         let upType: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
         let cgButton: CGMouseButton = isRight ? .right : .left
 
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(20))
+        // Send a positioned click without a preparatory hover or cursor warp. Local trackpad
+        // motion remains live while a model is planning or keyboard input is being posted.
+        report(.click, at: pt)
         for clickIndex in 1...max(1, min(count, 3)) {
             if let down = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pt, mouseButton: cgButton) {
                 down.setIntegerValueField(.mouseEventClickState, value: Int64(clickIndex))
                 down.post(tap: .cghidEventTap)
             }
-            try? await Task.sleep(for: .milliseconds(25))
             if let up = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pt, mouseButton: cgButton) {
                 up.setIntegerValueField(.mouseEventClickState, value: Int64(clickIndex))
                 up.post(tap: .cghidEventTap)
@@ -224,8 +236,7 @@ package final class ControlSurface: @unchecked Sendable {
         let end = g.globalPoint(x: toX, y: toY)
         let n = max(2, min(steps, 60))
 
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(20))
+        report(.drag, at: start)
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
         for i in 1...n {
             let t = CGFloat(i) / CGFloat(n)
@@ -238,15 +249,17 @@ package final class ControlSurface: @unchecked Sendable {
 
     package func scroll(x: Double?, y: Double?, dx: Double, dy: Double) async throws {
         try checkAllowed()
+        let point: CGPoint?
         if let x, let y {
-            let g = try await ensureGeometry()
-            let pt = g.globalPoint(x: x, y: y)
-            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
-            try? await Task.sleep(for: .milliseconds(15))
+            point = try await ensureGeometry().globalPoint(x: x, y: y)
+        } else {
+            point = nil
         }
+        report(.scroll, at: point)
         let wheelY = Int32(clamping: Int(dy.rounded()))
         let wheelX = Int32(clamping: Int(dx.rounded()))
         if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0) {
+            if let point { ev.location = point }
             ev.post(tap: .cghidEventTap)
         }
     }
@@ -270,6 +283,8 @@ package final class ControlSurface: @unchecked Sendable {
     /// Posts Unicode keyboard events for applications that accept synthetic text.
     package func typeText(_ text: String) async throws {
         try checkAllowed()
+        guard !text.isEmpty else { return }
+        report(.typing)
         let utf16 = Array(text.utf16)
         let chunkSize = 16
         var idx = 0
@@ -294,6 +309,7 @@ package final class ControlSurface: @unchecked Sendable {
         guard let (keyCode, flags) = Self.parseKeyChord(chord) else {
             throw SurfaceError.invalidKeys("Unrecognized key or modifier")
         }
+        report(.typing)
         if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
             down.flags = flags
             down.post(tap: .cghidEventTap)

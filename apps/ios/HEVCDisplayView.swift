@@ -939,11 +939,64 @@ struct ZoomedStreamView: View {
 
     var body: some View {
         StreamView(client: client, zoom: zoom.zoom)
+            .overlay { AutomationMarkerOverlay(client: client) }
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { zoom.paneResized(to: $0) }
             .scaleEffect(zoom.zoom.scale)
             .offset(x: zoom.zoom.offset.width, y: zoom.zoom.offset.height - keyboardLift)
             // Drawn past the pane when zoomed, and a clip does not clip hit testing: never a touch's target
             // (sideways the bar comes before the picture, and its buttons' touches must stay theirs).
             .allowsHitTesting(false)
+    }
+}
+
+
+private struct AutomationMarkerOverlay: View {
+    let client: StreamClient
+    @AppStorage(StreamClient.automationActivityKey) private var enabled = false
+
+    var body: some View {
+        if enabled { ActiveAutomationMarker(client: client) }
+    }
+}
+
+private struct ActiveAutomationMarker: View {
+    @ObservedObject var client: StreamClient
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible: StreamClient.AutomationMarker?
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let marker = visible {
+                let activity = marker.activity
+                let video = HEVCDisplayView.videoRect(in: CGRect(origin: .zero, size: geometry.size), videoSize: client.videoSize)
+                if activity.action == .click, let x = activity.x, let y = activity.y, !video.isEmpty {
+                    Circle()
+                        .strokeBorder(.white.opacity(0.9), lineWidth: 2)
+                        .background(.tint.opacity(0.28), in: Circle())
+                        .frame(width: 22, height: 22)
+                        .position(x: video.minX + video.width * x, y: video.minY + video.height * y)
+                        .transition(.opacity)
+                } else {
+                    Image(systemName: activity.action == .typing ? "keyboard" : "cursorarrow")
+                        .font(.caption2.weight(.medium))
+                        .padding(6)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(8)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .task(id: client.automationMarker?.id) {
+            guard let marker = client.automationMarker else { visible = nil; return }
+            let remaining = 0.55 - (CACurrentMediaTime() - marker.receivedAt)
+            guard remaining > 0 else { visible = nil; return }
+            visible = marker
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { visible = nil }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

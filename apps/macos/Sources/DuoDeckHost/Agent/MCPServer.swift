@@ -13,14 +13,14 @@ package final class MCPServer: @unchecked Sendable {
     private let inputBusy = OSAllocatedUnfairLock(initialState: false)
     private let surface: ControlSurface
     private let runner: AgentRunner
-    private let getSelection: @Sendable () -> AgentModelSelection
+    private let getSelection: @Sendable () async -> AgentModelSelection
     private let onLog: @Sendable (String, String, String, Bool) -> Void
     private let onAgentEvent: @Sendable (AgentStepEvent) -> Void
 
     package init(
         surface: ControlSurface,
         runner: AgentRunner,
-        getSelection: @escaping @Sendable () -> AgentModelSelection,
+        getSelection: @escaping @Sendable () async -> AgentModelSelection,
         onLog: @escaping @Sendable (String, String, String, Bool) -> Void,
         onAgentEvent: @escaping @Sendable (AgentStepEvent) -> Void
     ) {
@@ -29,6 +29,18 @@ package final class MCPServer: @unchecked Sendable {
         self.getSelection = getSelection
         self.onLog = onLog
         self.onAgentEvent = onAgentEvent
+    }
+
+    package func acquireDesktop() -> Bool {
+        inputBusy.withLock { busy in
+            guard !busy else { return false }
+            busy = true
+            return true
+        }
+    }
+
+    package func releaseDesktop() {
+        inputBusy.withLock { $0 = false }
     }
 
     package func handleJSON(body: Data) async -> Data {
@@ -48,7 +60,7 @@ package final class MCPServer: @unchecked Sendable {
             return Self.encodeResult(id: id, result: [
                 "protocolVersion": version,
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "duodeck-host", "version": "1.5.2"],
+                "serverInfo": ["name": "duodeck-host", "version": "1.5.3"],
                 "instructions": "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.",
             ])
         case "notifications/initialized", "notifications/cancelled":
@@ -62,17 +74,12 @@ package final class MCPServer: @unchecked Sendable {
             let args = params["arguments"] as? [String: Any] ?? [:]
             let controlsDesktop = Self.batchActions.contains(name) || ["act", "perform_steps", "screenshot", "ask", "locate"].contains(name)
             guard controlsDesktop else { return await callTool(id: id, name: name, args: args) }
-            let acquired = inputBusy.withLock { busy in
-                guard !busy else { return false }
-                busy = true
-                return true
-            }
-            guard acquired else {
+            guard acquireDesktop() else {
                 return Self.encodeResult(id: id, result: ["isError": true, "content": [
                     ["type": "text", "text": "Another desktop operation is in progress. This request did not run."],
                 ]])
             }
-            defer { inputBusy.withLock { $0 = false } }
+            defer { releaseDesktop() }
             return await callTool(id: id, name: name, args: args)
         default:
             return Self.encodeError(id: id, code: -32601, message: "Method not found: \(method)")
@@ -168,7 +175,7 @@ package final class MCPServer: @unchecked Sendable {
 
             case "act":
                 let instruction = (args["instruction"] as? String) ?? ""
-                let sel = getSelection()
+                let sel = await getSelection()
                 let result = await runner.act(instruction: instruction, selection: sel, onEvent: onAgentEvent)
                 var content: [[String: Any]] = [
                     ["type": "text", "text": "\(result.summary)\n\nSteps:\n" + result.steps.joined(separator: "\n")],
@@ -180,13 +187,13 @@ package final class MCPServer: @unchecked Sendable {
 
             case "ask":
                 let question = (args["question"] as? String) ?? ""
-                let answer = try await runner.ask(question: question, selection: getSelection())
+                let answer = try await runner.ask(question: question, selection: await getSelection())
                 return finish(content: [["type": "text", "text": answer]],
                               isError: false, summary: question.prefix(40).description)
 
             case "locate":
                 let desc = (args["description"] as? String) ?? ""
-                let res = try await runner.locate(description: desc, selection: getSelection())
+                let res = try await runner.locate(description: desc, selection: await getSelection())
                 let json = "{\"found\":\(res.found),\"x\":\(res.x),\"y\":\(res.y),\"width\":\(res.width),\"height\":\(res.height)}"
                 return finish(content: [["type": "text", "text": json]],
                               isError: !res.found, summary: desc.prefix(40).description)

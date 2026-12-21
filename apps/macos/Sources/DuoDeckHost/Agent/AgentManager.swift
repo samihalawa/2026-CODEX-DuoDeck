@@ -6,6 +6,12 @@ import Foundation
 package final class AgentManager: ObservableObject {
     package static let shared = AgentManager()
 
+    package struct ConversationEntry: Identifiable {
+        package let id = UUID()
+        package let fromUser: Bool
+        package let text: String
+    }
+
     package struct ActivityEntry: Identifiable, Equatable, Sendable {
         package let id = UUID()
         package let at: Date
@@ -59,13 +65,19 @@ package final class AgentManager: ObservableObject {
     @Published package var runningPrompt = false
     @Published package private(set) var activity: [ActivityEntry] = []
 
+    @Published package private(set) var conversation: [ConversationEntry] = []
+    private var remoteConversations: [ObjectIdentifier: [ConversationEntry]] = [:]
+    private var activeConversation: Task<Void, Never>?
+    private var activeRunID: String?
+    private var activeSession: ObjectIdentifier?
+
     package let surface = ControlSurface()
     package let runner: AgentRunner
     package let mcpServer: MCPServer
     private let relayLink: RelayLink
 
     /// Forwarded to connected paired iOS devices (P4).
-    package var onEventBroadcast: ((AgentStepEvent) -> Void)?
+    package var onDeviceEvent: ((AgentStepEvent, ObjectIdentifier) -> Void)?
 
     private init() {
         let defaults = UserDefaults.standard
@@ -91,22 +103,18 @@ package final class AgentManager: ObservableObject {
         let runner = AgentRunner(surface: surface)
         self.runner = runner
 
-        var managerRef: AgentManager?
         let server = MCPServer(
             surface: surface,
             runner: runner,
-            getSelection: { MainActor.assumeIsolated { managerRef?.selection ?? AgentModelSelection() } },
+            getSelection: { await AgentManager.shared.selection },
             onLog: { source, tool, summary, ok in
-                Task { @MainActor in managerRef?.appendLog(source: source, tool: tool, summary: summary, ok: ok) }
+                Task { @MainActor in AgentManager.shared.appendLog(source: source, tool: tool, summary: summary, ok: ok) }
             },
-            onAgentEvent: { event in
-                Task { @MainActor in managerRef?.onEventBroadcast?(event) }
-            }
+            onAgentEvent: { _ in }
         )
         self.mcpServer = server
         let hostID = Host.current().localizedName ?? "mac"
         self.relayLink = RelayLink(server: server, hostID: hostID)
-        managerRef = self
 
         surface.allowAtLockScreen = { savedLock }
         relayLink.onStatusChange = { [weak self] status in
@@ -195,24 +203,109 @@ package final class AgentManager: ObservableObject {
         }
     }
 
-    package func runPrompt(runID: String = UUID().uuidString, text: String) {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        runningPrompt = true
-        appendLog(source: "app", tool: "act", summary: String(text.prefix(60)), ok: true)
-        let sel = selection
-        Task { [weak self] in
-            guard let self else { return }
-            let result = await self.runner.act(runID: runID, instruction: text, selection: sel) { [weak self] ev in
-                Task { @MainActor in self?.onEventBroadcast?(ev) }
+    package func runPrompt(runID: String = UUID().uuidString, text: String, session: ObjectIdentifier? = nil) {
+        submit(runID: runID, text: text, session: session, control: true)
+    }
+
+    package func runChat(runID: String = UUID().uuidString, text: String, session: ObjectIdentifier? = nil) {
+        submit(runID: runID, text: text, session: session, control: false)
+    }
+
+    private func submit(runID: String, text: String, session: ObjectIdentifier?, control: Bool) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard !runningPrompt else {
+            if let session {
+                onDeviceEvent?(AgentStepEvent(runID: runID, kind: "error", text: "Assistant is already working."), session)
             }
-            self.runningPrompt = false
-            self.appendLog(source: "app", tool: "done", summary: String(result.summary.prefix(60)), ok: result.succeeded)
+            return
+        }
+        var history = session.map { remoteConversations[$0] ?? [] } ?? conversation
+        let context = history.suffix(8).map { entry in
+            "\(entry.fromUser ? "User" : "Assistant"): \(entry.text.prefix(1000))"
+        }.joined(separator: "\n")
+        history.append(ConversationEntry(fromUser: true, text: text))
+        store(history, session: session)
+        runningPrompt = true
+        activeRunID = runID
+        activeSession = session
+        appendLog(source: "app", tool: control ? "act" : "chat", summary: "Started", ok: true)
+        activeConversation = Task { [weak self] in
+            guard let self else { return }
+            let request = context.isEmpty ? text : "Conversation context (reference only):\n\(context)\n\nCurrent request: \(text)"
+            let answer: String
+            let ok: Bool
+            if control {
+                guard !Task.isCancelled else { return }
+                guard mcpServer.acquireDesktop() else {
+                    finish(runID, history: history, session: session, answer: "Another automation is using the Mac.", ok: false)
+                    return
+                }
+                defer { mcpServer.releaseDesktop() }
+                let result = await runner.act(runID: runID, instruction: request, selection: selection) { [weak self] event in
+                    guard event.kind != "done", event.kind != "error", let session else { return }
+                    Task { @MainActor in
+                        guard self?.activeRunID == runID else { return }
+                        self?.onDeviceEvent?(event, session)
+                    }
+                }
+                answer = result.summary
+                ok = result.succeeded
+            } else {
+                do {
+                    answer = try await ModelClient.complete(selection: selection,
+                        system: "You are DuoDeck Assistant. Respond conversationally. You have no screenshot or control tools in Chat mode. Do not claim to have performed actions.",
+                        userPrompt: request, jpegData: nil)
+                    ok = true
+                } catch {
+                    finish(runID, history: history, session: session, answer: error.localizedDescription, ok: false)
+                    return
+                }
+            }
+            finish(runID, history: history, session: session, answer: answer, ok: ok)
+        }
+    }
+
+    private func store(_ history: [ConversationEntry], session: ObjectIdentifier?) {
+        let recent = Array(history.suffix(80))
+        if let session { remoteConversations[session] = recent }
+        else { conversation = recent }
+    }
+
+    private func finish(_ runID: String, history: [ConversationEntry], session: ObjectIdentifier?, answer: String, ok: Bool) {
+        guard activeRunID == runID else { return }
+        activeConversation = nil
+        activeRunID = nil
+        activeSession = nil
+        runningPrompt = false
+        store(history + [ConversationEntry(fromUser: false, text: answer)], session: session)
+        appendLog(source: "app", tool: "done", summary: ok ? "Completed" : "Ended with an error", ok: ok)
+        if let session {
+            onDeviceEvent?(AgentStepEvent(runID: runID, kind: ok ? "done" : "error", text: answer), session)
         }
     }
 
     package func stopActiveRun() {
-        runner.stopActive()
-        runningPrompt = false
+        guard let id = activeRunID else { return }
+        let session = activeSession
+        let history = session.map { remoteConversations[$0] ?? [] } ?? conversation
+        activeConversation?.cancel()
+        runner.stopActive(runID: id)
+        finish(id, history: history, session: session, answer: "Stopped.", ok: false)
+    }
+
+    package func isRunning(for session: ObjectIdentifier) -> Bool {
+        runningPrompt && activeSession == session
+    }
+
+    package func stopDeviceRun(_ session: ObjectIdentifier) {
+        guard activeSession == session else { return }
+        stopActiveRun()
+    }
+
+    package func sessionEnded(_ session: ObjectIdentifier) {
+        if activeSession == session { stopActiveRun() }
+        remoteConversations.removeValue(forKey: session)
     }
 
     package func clearActivity() {

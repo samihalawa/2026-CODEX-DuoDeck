@@ -33,7 +33,7 @@ struct StreamScreen: View {
     @State private var menusOpen = false
     @State private var openMenuCount = 0
     @State private var hardwareKeyboard = HardwareKeyboardMonitor.shared.attached
-    @StateObject private var keyboardFrame = KeyboardFrameObserver()
+    @State private var keyboardHeight: CGFloat = 0
     /// Remembered picture-vs-trackpad split ratios (R7).
     @AppStorage(SessionPreferences.splitRatioPortrait) private var splitRatioPortrait: Double = 0.42
     @AppStorage(SessionPreferences.splitRatioUpright) private var splitRatioUpright: Double = 0.50
@@ -102,18 +102,26 @@ struct StreamScreen: View {
             let size = geo.size
             let posture = DuoPosture.read(geo, duoEnvironment)
             let arrangement = SessionArrangement.of(size: size, posture: posture, showTrackpadArea: showTrackpadArea)
-            let kb = keyboardOverlap(geo)
+            let kb = min(size.height, keyboardHeight)
             let place = panelPlace(arrangement)
             let foldInfo = posture.info(in: size)
             ZStack(alignment: .bottomTrailing) {
                 layout(arrangement, size: size, kb: kb)
                     .animation(.smooth(duration: 0.3), value: arrangement)
                 if assistantState != .hidden {
-                    AssistantPanel(client: client, state: $assistantState, kb: kb, foldInfo: foldInfo)
+                    AssistantPanel(client: client, state: $assistantState, kb: kb, availableHeight: max(0, size.height - kb), foldInfo: foldInfo)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assistantState == .compact ? .bottomTrailing : .bottom)
                         .zIndex(20)
                 }
             }
+                .background {
+                    KeyboardOverlapProbe { height in
+                        guard keyboardHeight != height else { return }
+                        keyboardHeight = height
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .sheet(isPresented: Binding(get: { panelOpen && place == .sheet },
                                             set: { if !$0 { closePanels() } })) {
                     panel(arrangement)
@@ -931,18 +939,6 @@ struct StreamScreen: View {
         }
     }
 
-    // MARK: Keyboard
-
-    /// How far the keyboard reaches into this screen, converted from screen space into the key
-    /// window's coordinate space and intersected with window bounds (fixes stale Duo frames, R4).
-    private func keyboardOverlap(_ geo: GeometryProxy) -> CGFloat {
-        let frame = keyboardFrame.frameInWindow
-        guard frame.height >= 80 else { return 0 }
-        let mine = geo.frame(in: .global)
-        let overlap = mine.intersection(frame)
-        return overlap.isNull ? 0 : max(0, overlap.height)
-    }
-
     // MARK: The link's line and the clipboard chip
 
     private var linkReportLine: String? {
@@ -1222,57 +1218,48 @@ struct LinkLineView: View {
 
 // MARK: - Keyboard frame observer & Precision zoom badge
 
-/// Publishes the system software keyboard's end frame in screen coordinates and animation duration
-/// so the stream pane can lift cleanly above it whenever an input field would be covered.
-final class KeyboardFrameObserver: ObservableObject {
-    @Published private(set) var frameInWindow: CGRect = .zero
-    @Published private(set) var duration: Double = 0.25
-    private var tokens: [NSObjectProtocol] = []
+/// Measures the docked keyboard in the actual session view's scene. UIKit keeps the guide
+/// current through rotation, focus changes and hardware-keyboard attachment.
+private struct KeyboardOverlapProbe: UIViewRepresentable {
+    let onChange: (CGFloat) -> Void
 
-    init() {
-        let center = NotificationCenter.default
-        let handler: (Notification) -> Void = { [weak self] note in
-            guard let self else { return }
-            let endScreen = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-            let dur = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-            let isHide = note.name == UIResponder.keyboardWillHideNotification
-            DispatchQueue.main.async {
-                self.duration = dur
-                let nextFrame: CGRect
-                if isHide || endScreen.isEmpty {
-                    nextFrame = .zero
-                } else if let window = Self.activeWindow() {
-                    let converted = window.convert(endScreen, from: window.screen.coordinateSpace)
-                    let clipped = converted.intersection(window.bounds)
-                    nextFrame = (clipped.isNull || clipped.height < 80) ? .zero : clipped
-                } else {
-                    nextFrame = endScreen.height < 80 ? .zero : endScreen
-                }
-                if self.frameInWindow != nextFrame { self.frameInWindow = nextFrame }
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ uiView: Probe, context: Context) { uiView.onChange = onChange }
+
+    final class Probe: UIView {
+        var onChange: (CGFloat) -> Void = { _ in }
+        private let marker = UIView()
+        private var reported: CGFloat = -1
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            marker.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(marker)
+            NSLayoutConstraint.activate([
+                marker.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+                marker.leadingAnchor.constraint(equalTo: leadingAnchor),
+                marker.widthAnchor.constraint(equalToConstant: 0),
+                marker.heightAnchor.constraint(equalToConstant: 0),
+            ])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let covered = max(0, bounds.maxY - safeAreaInsets.bottom - marker.frame.minY)
+            let height = covered.rounded()
+            guard height != reported else { return }
+            reported = height
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window != nil, reported == height else { return }
+                onChange(height)
             }
         }
-        for name in [UIResponder.keyboardWillChangeFrameNotification,
-                     UIResponder.keyboardDidChangeFrameNotification,
-                     UIResponder.keyboardWillHideNotification] {
-            tokens.append(center.addObserver(forName: name, object: nil, queue: nil, using: handler))
-        }
-    }
-
-    private static func activeWindow() -> UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }?
-            .windows.first { $0.isKeyWindow }
-            ?? UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows)
-                .first { $0.isKeyWindow }
-    }
-
-    deinit {
-        tokens.forEach(NotificationCenter.default.removeObserver)
     }
 }
+
 // MARK: - Spotlight
 
 enum Spotlight {
