@@ -8,6 +8,8 @@ public struct AgentCommand: Codable, Equatable, Sendable {
     public enum Action: String, Codable, Sendable {
         case prompt
         case chat
+        case assistantPrompt
+        case newChat
         case stop
         case getConfig
         case setModel
@@ -85,11 +87,12 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
     public var customBaseURL: String
     public var running: Bool
     public var supportsChat: Bool?
+    public var supportsUnifiedAssistant: Bool?
     public var sources: [SourceItem]
 
     public init(mcpEnabled: Bool, relayStatus: String, mcpURL: String, allowAtLockScreen: Bool,
                 selectedSource: String, selectedModel: String, customBaseURL: String, running: Bool,
-                supportsChat: Bool? = nil, sources: [SourceItem]) {
+                supportsChat: Bool? = nil, supportsUnifiedAssistant: Bool? = nil, sources: [SourceItem]) {
         self.mcpEnabled = mcpEnabled
         self.relayStatus = relayStatus
         self.mcpURL = mcpURL
@@ -99,6 +102,7 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
         self.customBaseURL = customBaseURL
         self.running = running
         self.supportsChat = supportsChat
+        self.supportsUnifiedAssistant = supportsUnifiedAssistant
         self.sources = sources
     }
 }

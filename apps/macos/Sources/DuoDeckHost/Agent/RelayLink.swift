@@ -115,7 +115,7 @@ package final class RelayLink: @unchecked Sendable {
             "type": "hello",
             "hostId": id,
             "tokenHash": hash,
-            "version": "1.5.3",
+            "version": "1.5.4",
         ]
         if let data = try? JSONSerialization.data(withJSONObject: hello),
            let text = String(data: data, encoding: .utf8) {

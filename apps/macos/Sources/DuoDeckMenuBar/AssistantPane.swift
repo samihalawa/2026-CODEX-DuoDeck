@@ -9,7 +9,6 @@ struct AssistantPane: View {
     @State private var confirmRevoke = false
     @State private var copiedLabel: String?
     @State private var draft = ""
-    @State private var controlsMac = true
 
     private var selectedSourceInfo: AgentModelSourceInfo? {
         agent.sources.first(where: { $0.id == agent.selection.source })
@@ -17,7 +16,7 @@ struct AssistantPane: View {
 
     var body: some View {
         Form {
-            Section("Assistant") {
+            Section {
                 if agent.conversation.isEmpty {
                     Text("Ask a question or tell DuoDeck what to do on this Mac.")
                         .foregroundStyle(.secondary)
@@ -44,22 +43,30 @@ struct AssistantPane: View {
                     }
                 }
                 HStack {
-                    Picker("Mode", selection: $controlsMac) {
-                        Text("Control").tag(true)
-                        Text("Chat").tag(false)
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    TextField(controlsMac ? "Tell your Mac what to do…" : "Message Assistant…", text: $draft)
+                    TextField("Message Assistant", text: $draft, prompt: Text("Ask a question or control this Mac…"))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(sendDraft)
-                    if agent.runningPrompt {
+                    if agent.isMacConversationRunning {
                         ProgressView().controlSize(.small)
-                        Button("Stop") { agent.stopActiveRun() }
+                        Button("Stop") { agent.stopMacConversation() }
                     } else {
                         Button("Send", action: sendDraft)
-                            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(agent.runningPrompt || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .help(agent.runningPrompt ? "Assistant is working from another device." : "Send message")
                     }
+                }
+            } header: {
+                HStack {
+                    Text("Assistant")
+                    Spacer()
+                    Button {
+                        draft = ""
+                        agent.newChat()
+                    } label: {
+                        Label("New Chat", systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
             Section {
@@ -221,8 +228,7 @@ struct AssistantPane: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !agent.runningPrompt else { return }
         draft = ""
-        if controlsMac { agent.runPrompt(text: text) }
-        else { agent.runChat(text: text) }
+        agent.sendMessage(text: text)
     }
 
     private var statusColor: Color {

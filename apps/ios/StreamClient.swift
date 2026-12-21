@@ -171,6 +171,8 @@ final class StreamClient: ObservableObject {
     @Published var macPreviews: [String: UIImage] = [:]
     /// The style the shown pictures follow (`syncPreviews`); nil before the first look at launch.
     var previewStyle: ConnectionList.Style?
+    /// Invalidates cache reads that finish after a later chooser style or saved-Mac change.
+    var previewLoadGeneration: UInt64 = 0
     /// This connection's latest kind 18: who the Mac is and how to reach it from afar. Verified
     /// against the pin when the Mac is a saved one; otherwise decoded unverified, shown in the
     /// panel's Away from home group and never saved.
@@ -301,6 +303,7 @@ final class StreamClient: ObservableObject {
         let receivedAt = CACurrentMediaTime()
     }
     var automationFocus: (point: CGPoint, at: CFTimeInterval)?
+    private var agentRunID: String?
     @Published var agentEvents: [AgentWireEvent] = []
     @Published var agentConfig: AgentConfigSnapshot?
     @Published var agentRunning = false
@@ -1159,18 +1162,33 @@ final class StreamClient: ObservableObject {
         send(.agentCommand, payload: Wire.encode(command))
     }
 
-    func sendAgentPrompt(_ text: String, control: Bool = true) {
+    func sendAgentPrompt(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, connected else { return }
+        guard !trimmed.isEmpty, connected, agentConfig?.supportsUnifiedAssistant == true else { return }
         let runID = UUID().uuidString
+        agentRunID = runID
         agentRunning = true
         agentEvents.append(AgentWireEvent(runID: runID, kind: "step", text: "You: \(trimmed)"))
-        sendAgentCommand(AgentCommand(action: control ? .prompt : .chat, id: runID, text: trimmed))
+        sendAgentCommand(AgentCommand(action: .assistantPrompt, id: runID, text: trimmed))
     }
 
     func stopAgent() {
+        guard agentRunID != nil else { return }
         sendAgentCommand(AgentCommand(action: .stop))
         agentRunning = false
+    }
+
+    func startAgentChat() {
+        if agentConfig?.supportsUnifiedAssistant == true {
+            sendAgentCommand(AgentCommand(action: .newChat))
+        }
+        clearAgentConversation()
+    }
+
+    private func clearAgentConversation() {
+        agentRunID = nil
+        agentRunning = false
+        agentEvents.removeAll()
     }
 
     // MARK: - Background keep-alive (R3)
@@ -4231,6 +4249,8 @@ final class StreamClient: ObservableObject {
     /// and again on `queue`, behind anything of the old connection still being handled there, so no
     /// late report of it outlives the reset. Main thread.
     private func resetPointerFeed() {
+        clearAgentConversation()
+        agentConfig = nil
         automationFocus = nil
         automationMarker = nil
         pointerFeed.reset()
@@ -4658,13 +4678,12 @@ final class StreamClient: ObservableObject {
             guard let ev = Wire.decode(AgentWireEvent.self, from: data) else { return }
             let from = connection
             DispatchQueue.main.async {
-                guard self.connection === from else { return }
+                guard self.connection === from, self.agentRunID == ev.runID else { return }
                 self.agentEvents.append(ev)
                 if self.agentEvents.count > 200 { self.agentEvents.removeFirst(self.agentEvents.count - 200) }
                 if ev.kind == "done" || ev.kind == "error" {
+                    self.agentRunID = nil
                     self.agentRunning = false
-                } else {
-                    self.agentRunning = true
                 }
             }
         case .agentConfig:
@@ -4673,7 +4692,6 @@ final class StreamClient: ObservableObject {
             DispatchQueue.main.async {
                 guard self.connection === from else { return }
                 self.agentConfig = cfg
-                self.agentRunning = cfg.running
             }
         default:
             break // client → host kinds, and anything a newer host invents

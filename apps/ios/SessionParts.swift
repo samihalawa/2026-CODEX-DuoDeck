@@ -162,7 +162,9 @@ struct SessionBar: View {
 
     var body: some View {
         GeometryReader { geo in
-            let narrow = geo.size.width < 390
+            // Keep the Mac identity readable on regular iPhones too. Six 44 pt controls plus the
+            // navigation button otherwise consume nearly the whole 390 pt bar.
+            let narrow = geo.size.width < 430
             HStack(spacing: narrow ? 2 : 4) {
                 Button(action: leave) {
                     if narrow {
@@ -203,9 +205,28 @@ struct SessionBar: View {
                           open: keyboardUp,
                           action: { onTouch(); toggleKeyboard() })
                 DecksMenu(client: client, editDecks: { onTouch(); editDecks() }, onTouch: onTouch)
-                barButton("Assistant", "text.bubble", open: assistantOpen, action: { onTouch(); toggleAssistant() })
+                if narrow {
+                    Menu {
+                        Button(assistantOpen ? "Hide Assistant" : "Assistant", systemImage: "text.bubble") {
+                            onTouch(); toggleAssistant()
+                        }
+                        Button(appsOpen ? "Hide Apps" : "Apps", systemImage: "square.grid.2x2") {
+                            onTouch(); toggleApps()
+                        }
+                    } label: {
+                        Label("Panels", systemImage: "rectangle.3.group")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Panels")
+                    .menuOrder(.fixed)
+                } else {
+                    barButton("Assistant", "text.bubble", open: assistantOpen, action: { onTouch(); toggleAssistant() })
+                }
                 SessionMenusButton(client: client, onOpen: { onTouch(); menusOpened() }, onClose: menusClosed)
-                barButton("Apps", "square.grid.2x2", open: appsOpen, action: { onTouch(); toggleApps() })
+                if !narrow {
+                    barButton("Apps", "square.grid.2x2", open: appsOpen, action: { onTouch(); toggleApps() })
+                }
                 MoreMenu(client: client, zoom: zoom, arrangement: arrangement, openSettings: { onTouch(); openSettings() }, onTouch: onTouch)
             }
             .padding(.horizontal, 8)
@@ -308,7 +329,7 @@ struct MoreMenu: View {
 
     var body: some View {
         Menu {
-            Picker(selection: $tracking) {
+            Picker(selection: Binding(get: { tracking }, set: { onTouch(); tracking = $0 })) {
                 Label("Touch", systemImage: "hand.point.up.left").tag(ScreenTrackingMode.direct.rawValue)
                 Label("Trackpad", systemImage: "rectangle.and.hand.point.up.left").tag(ScreenTrackingMode.trackpad.rawValue)
             } label: {
@@ -336,7 +357,7 @@ struct MoreMenu: View {
                 }
                 .pickerStyle(.menu)
             }
-            Toggle(isOn: $showTrackpadArea) {
+            Toggle(isOn: Binding(get: { showTrackpadArea }, set: { onTouch(); showTrackpadArea = $0 })) {
                 Label("Show Trackpad Area", systemImage: "rectangle.bottomthird.inset.filled")
             }
             Divider()

@@ -6,7 +6,7 @@ import CoreGraphics
 /// tiles with stored screenshots and custom groups). Pure rules: Foundation and CoreGraphics only
 /// (with KeyframeRecovery's spacing), checked by `Tests/checks/connection-list`.
 enum ConnectionList {
-    enum Style: String, CaseIterable, Equatable {
+    enum Style: String, CaseIterable, Equatable, Sendable {
         case list, tiles
         var toggled: Style { self == .list ? .tiles : .list }
     }
@@ -55,7 +55,7 @@ enum ConnectionList {
     /// What a launch or a change of style (the switch beside the title, a saved Mac's menu, another DuoDeck
     /// window) does to the tiles' pictures: the files that go and the Macs whose kept picture shows
     /// (`previewPlan`).
-    struct PreviewPlan: Equatable {
+    struct PreviewPlan: Equatable, Sendable {
         /// File names to delete: only those of Macs no longer saved.
         let delete: [String]
         /// The saved Macs whose kept picture shows, read from its file, in order.

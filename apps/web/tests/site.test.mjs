@@ -32,7 +32,7 @@ test("health supplies actual product identity and no secrets",async()=>{
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.status,"ok");assert.equal(body.product,"DuoDeck");
-  assert.equal(body.version,"1.5.3");assert.equal(body.commit,"web-cache-test");
+  assert.equal(body.version,"1.5.4");assert.equal(body.commit,"web-cache-test");
   assert.equal(body.sourceCommit,"web-cache-test");
   assert.equal("token" in body,false);
   assert.equal(response.headers.get("cache-control"),"no-store");

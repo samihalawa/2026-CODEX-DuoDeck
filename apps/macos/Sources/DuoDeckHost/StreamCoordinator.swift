@@ -1684,6 +1684,11 @@ package final class StreamCoordinator {
         case .prompt:
             guard let text = cmd.text, !text.isEmpty else { return }
             AgentManager.shared.runPrompt(runID: cmd.id ?? UUID().uuidString, text: text, session: id)
+        case .assistantPrompt:
+            guard let text = cmd.text, !text.isEmpty else { return }
+            AgentManager.shared.sendMessage(runID: cmd.id ?? UUID().uuidString, text: text, session: id)
+        case .newChat:
+            AgentManager.shared.newChat(session: id)
         case .chat:
             guard let text = cmd.text, !text.isEmpty else { return }
             AgentManager.shared.runChat(runID: cmd.id ?? UUID().uuidString, text: text, session: id)
@@ -1726,6 +1731,7 @@ package final class StreamCoordinator {
             customBaseURL: mgr.selection.customBaseURL,
             running: mgr.isRunning(for: ObjectIdentifier(connection)),
             supportsChat: true,
+            supportsUnifiedAssistant: true,
             sources: mgr.sources.map { src in
                 AgentConfigSnapshot.SourceItem(
                     id: src.id.rawValue,

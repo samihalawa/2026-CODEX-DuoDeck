@@ -20,7 +20,6 @@ struct AssistantPanel: View {
     @State private var draft = ""
     @State private var pillOffset: CGSize = .zero
     @State private var dragBase: CGSize = .zero
-    @State private var controlsMac = true
     @FocusState private var inputFocused: Bool
 
     var body: some View {
@@ -102,14 +101,16 @@ struct AssistantPanel: View {
                     ProgressView().controlSize(.small).padding(.leading, 4)
                 }
                 Spacer()
-                if client.agentConfig?.supportsChat == true {
-                    Picker("Assistant mode", selection: $controlsMac) {
-                        Text("Control").tag(true)
-                        Text("Chat").tag(false)
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(client.agentRunning)
+                Button {
+                    draft = ""
+                    client.startAgentChat()
+                    inputFocused = client.agentConfig?.supportsUnifiedAssistant == true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .frame(width: 32, height: 32)
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("New Chat")
                 if client.agentRunning {
                     Button("Stop") { client.stopAgent() }
                         .font(.subheadline.weight(.medium))
@@ -148,7 +149,9 @@ struct AssistantPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         if client.agentEvents.isEmpty {
-                            Text("Ask DuoDeck Assistant to open apps, click dialogs, change settings, or unlock this Mac.")
+                            Text(client.agentConfig?.supportsUnifiedAssistant == true
+                                 ? "Ask a question or tell DuoDeck what to do on your Mac."
+                                 : "Assistant needs a paired Mac with DuoDeck Host 1.5.4 or later.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 12)
@@ -180,11 +183,12 @@ struct AssistantPanel: View {
             Divider()
 
             HStack(spacing: 8) {
-                TextField(controlsMac ? "Tell your Mac what to do…" : "Message Assistant…", text: $draft)
+                TextField("Message Assistant…", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.subheadline)
                     .submitLabel(.send)
                     .focused($inputFocused)
+                    .disabled(client.agentConfig?.supportsUnifiedAssistant != true)
                     .onSubmit { sendDraft() }
                 Button {
                     sendDraft()
@@ -194,7 +198,8 @@ struct AssistantPanel: View {
                         .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.accentColor)
                 }
                 .buttonStyle(.plain)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.connected || client.agentRunning)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.connected || client.agentRunning
+                          || client.agentConfig?.supportsUnifiedAssistant != true)
                 .accessibilityLabel("Send instruction")
             }
             .padding(.horizontal, 14)
@@ -206,25 +211,25 @@ struct AssistantPanel: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
         .onAppear { client.sendAgentCommand(AgentCommand(action: .getConfig)) }
-        .onChange(of: client.agentConfig?.supportsChat) { _, supportsChat in
-            if supportsChat != true { controlsMac = true }
-        }
-        .onChange(of: client.agentRunning) { _, running in
-            if running, controlsMac, state == .expanded {
-                // Shrink automatically while actions run so the user can watch the Mac desktop.
+        .onChange(of: client.agentEvents.last?.kind) { _, kind in
+            if kind == "control", state == .expanded {
                 inputFocused = false
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.88)) {
                     state = .compact
                 }
             }
         }
+        .onChange(of: client.connected) { _, connected in
+            if connected { client.sendAgentCommand(AgentCommand(action: .getConfig)) }
+        }
     }
 
     private func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, client.connected, !client.agentRunning else { return }
+        guard !trimmed.isEmpty, client.connected, !client.agentRunning,
+              client.agentConfig?.supportsUnifiedAssistant == true else { return }
         draft = ""
-        client.sendAgentPrompt(trimmed, control: controlsMac)
+        client.sendAgentPrompt(trimmed)
     }
 
     private func icon(for kind: String) -> String {

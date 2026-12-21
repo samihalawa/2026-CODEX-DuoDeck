@@ -181,11 +181,6 @@ package final class AgentManager: ObservableObject {
         defer { refreshingModels = false }
         let list = await ModelCatalog.discover(customBaseURL: selection.customBaseURL)
         sources = list
-        // If current selection is not ready or missing, pick the first ready local model (or OpenRouter).
-        let currentReady = list.first(where: { $0.id == selection.source })?.state == "ready"
-        if !currentReady, let fallback = ModelCatalog.chooseDefault(from: list) {
-            selection = fallback
-        }
     }
 
     package func testSelectedModel() async {
@@ -203,15 +198,23 @@ package final class AgentManager: ObservableObject {
         }
     }
 
+    package var isMacConversationRunning: Bool { runningPrompt && activeSession == nil }
+
+    package func sendMessage(runID: String = UUID().uuidString, text: String, session: ObjectIdentifier? = nil) {
+        submit(runID: runID, text: text, session: session, mode: .automatic)
+    }
+
+    private enum ConversationMode { case automatic, control, chat }
+
     package func runPrompt(runID: String = UUID().uuidString, text: String, session: ObjectIdentifier? = nil) {
-        submit(runID: runID, text: text, session: session, control: true)
+        submit(runID: runID, text: text, session: session, mode: .control)
     }
 
     package func runChat(runID: String = UUID().uuidString, text: String, session: ObjectIdentifier? = nil) {
-        submit(runID: runID, text: text, session: session, control: false)
+        submit(runID: runID, text: text, session: session, mode: .chat)
     }
 
-    private func submit(runID: String, text: String, session: ObjectIdentifier?, control: Bool) {
+    private func submit(runID: String, text: String, session: ObjectIdentifier?, mode: ConversationMode) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard !runningPrompt else {
@@ -229,41 +232,75 @@ package final class AgentManager: ObservableObject {
         runningPrompt = true
         activeRunID = runID
         activeSession = session
-        appendLog(source: "app", tool: control ? "act" : "chat", summary: "Started", ok: true)
+        let selected = selection
+        let previous = activeConversation
+        appendLog(source: "app", tool: "assistant", summary: "Started", ok: true)
         activeConversation = Task { [weak self] in
-            guard let self else { return }
+            await previous?.value
+            guard let self, activeRunID == runID, !Task.isCancelled else { return }
             let request = context.isEmpty ? text : "Conversation context (reference only):\n\(context)\n\nCurrent request: \(text)"
-            let answer: String
-            let ok: Bool
-            if control {
-                guard !Task.isCancelled else { return }
+            do {
+                if mode != .control {
+                    let instructions = mode == .automatic ? Self.conversationInstructions :
+                        "Answer conversationally with text. Do not claim to see or control the Mac."
+                    let reply = try await ModelClient.complete(selection: selected, system: instructions,
+                                                               userPrompt: request, jpegData: nil)
+                    guard activeRunID == runID, !Task.isCancelled else { return }
+                    if mode == .chat || !Self.requestsDesktop(reply) {
+                        finish(runID, history: history, session: session, answer: reply, ok: true)
+                        return
+                    }
+                }
                 guard mcpServer.acquireDesktop() else {
                     finish(runID, history: history, session: session, answer: "Another automation is using the Mac.", ok: false)
                     return
                 }
                 defer { mcpServer.releaseDesktop() }
-                let result = await runner.act(runID: runID, instruction: request, selection: selection) { [weak self] event in
+                if let session {
+                    onDeviceEvent?(AgentStepEvent(runID: runID, kind: "control", text: "Working on your Mac…"), session)
+                }
+                let result = await runner.act(runID: runID, instruction: request, selection: selected) { [weak self] event in
                     guard event.kind != "done", event.kind != "error", let session else { return }
                     Task { @MainActor in
                         guard self?.activeRunID == runID else { return }
                         self?.onDeviceEvent?(event, session)
                     }
                 }
-                answer = result.summary
-                ok = result.succeeded
-            } else {
-                do {
-                    answer = try await ModelClient.complete(selection: selection,
-                        system: "You are DuoDeck Assistant. Respond conversationally. You have no screenshot or control tools in Chat mode. Do not claim to have performed actions.",
-                        userPrompt: request, jpegData: nil)
-                    ok = true
-                } catch {
-                    finish(runID, history: history, session: session, answer: error.localizedDescription, ok: false)
-                    return
-                }
+                finish(runID, history: history, session: session, answer: result.summary, ok: result.succeeded)
+            } catch {
+                finish(runID, history: history, session: session, answer: error.localizedDescription, ok: false)
             }
-            finish(runID, history: history, session: session, answer: answer, ok: ok)
         }
+    }
+
+    private static let conversationInstructions = """
+    You are DuoDeck Assistant. Answer normal questions conversationally in the user's language.
+    If the current request explicitly asks you to look at the connected Mac's screen, interact with its
+    apps, or continue an explicitly requested desktop task, reply with only <use_mac/>. This starts
+    screen control. Return ordinary text for advice, tutorials, hypothetical tasks, and requests to
+    explain how to do something. Never use desktop control based solely on earlier messages or claim
+    an action succeeded unless a prior result in this conversation confirms it.
+    """
+
+    nonisolated package static func requestsDesktop(_ reply: String) -> Bool {
+        reply.trimmingCharacters(in: .whitespacesAndNewlines) == "<use_mac/>"
+    }
+
+    package func newChat(session: ObjectIdentifier? = nil) {
+        if let runID = activeRunID, activeSession == session {
+            activeConversation?.cancel()
+            runner.stopActive(runID: runID)
+            activeRunID = nil
+            activeSession = nil
+            runningPrompt = false
+        }
+        if let session { remoteConversations.removeValue(forKey: session) }
+        else { conversation.removeAll() }
+    }
+
+    package func stopMacConversation() {
+        guard isMacConversationRunning else { return }
+        stopActiveRun()
     }
 
     private func store(_ history: [ConversationEntry], session: ObjectIdentifier?) {
@@ -289,9 +326,11 @@ package final class AgentManager: ObservableObject {
         guard let id = activeRunID else { return }
         let session = activeSession
         let history = session.map { remoteConversations[$0] ?? [] } ?? conversation
-        activeConversation?.cancel()
+        let cancelled = activeConversation
+        cancelled?.cancel()
         runner.stopActive(runID: id)
         finish(id, history: history, session: session, answer: "Stopped.", ok: false)
+        activeConversation = cancelled
     }
 
     package func isRunning(for session: ObjectIdentifier) -> Bool {
@@ -304,8 +343,7 @@ package final class AgentManager: ObservableObject {
     }
 
     package func sessionEnded(_ session: ObjectIdentifier) {
-        if activeSession == session { stopActiveRun() }
-        remoteConversations.removeValue(forKey: session)
+        newChat(session: session)
     }
 
     package func clearActivity() {

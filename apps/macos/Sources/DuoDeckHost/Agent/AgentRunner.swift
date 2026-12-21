@@ -110,7 +110,6 @@ package final class AgentRunner: @unchecked Sendable {
         defer { endRun(runID) }
 
         var history: [String] = []
-        var selectedWorker = selection
         func system(for worker: AgentModelSelection) -> String {
             let coordHint = ModelClient.usesNormalized1000Coords(worker)
                 ? "Return coordinates normalized to 0..1000 (x=0 left, x=1000 right, y=0 top, y=1000 bottom)."
@@ -165,14 +164,8 @@ package final class AgentRunner: @unchecked Sendable {
 
             let rawReply: String
             do {
-                let output = try await ModelClient.completeVision(selection: selectedWorker, prompt: prompt,
-                                                                  jpegData: shot.jpegData, system: system(for:))
-                if output.selection.source != selectedWorker.source || output.selection.model != selectedWorker.model {
-                    onEvent(AgentStepEvent(runID: runID, kind: "step",
-                                           text: "The selected worker rejected images. Continuing with local Gemma."))
-                }
-                selectedWorker = output.selection
-                rawReply = output.text
+                rawReply = try await ModelClient.complete(selection: selection, system: system(for: selection),
+                                                          userPrompt: prompt, jpegData: shot.jpegData)
             } catch {
                 let msg = "Model error: \(error.localizedDescription)"
                 onEvent(AgentStepEvent(runID: runID, kind: "error", text: msg))
@@ -192,7 +185,7 @@ package final class AgentRunner: @unchecked Sendable {
                 continue
             }
 
-            let normalized = ModelClient.usesNormalized1000Coords(selectedWorker)
+            let normalized = ModelClient.usesNormalized1000Coords(selection)
             let thought = (action["thought"] as? String) ?? ""
             func px(_ key: String, axis: Double) -> Double {
                 let raw = (action[key] as? NSNumber)?.doubleValue ?? 0
@@ -270,7 +263,14 @@ package final class AgentRunner: @unchecked Sendable {
                 onEvent(AgentStepEvent(runID: runID, kind: "error", text: msg))
             }
 
-            try? await Task.sleep(for: .milliseconds(350))
+            switch kind {
+            case "click", "tap", "double_click", "right_click", "drag", "swipe":
+                try? await Task.sleep(for: .milliseconds(180))
+            case "type", "keys", "press_keys", "scroll":
+                try? await Task.sleep(for: .milliseconds(70))
+            default:
+                break
+            }
         }
 
         let finalShot = try? await surface.screenshot()
@@ -282,13 +282,12 @@ package final class AgentRunner: @unchecked Sendable {
     package func ask(question: String, selection: AgentModelSelection) async throws -> String {
         let shot = try await surface.screenshot()
         let system = "Answer the user's question about this macOS screenshot accurately and concisely."
-        return try await ModelClient.completeVision(selection: selection, prompt: question, jpegData: shot.jpegData) { _ in system }.text
+        return try await ModelClient.complete(selection: selection, system: system, userPrompt: question, jpegData: shot.jpegData)
     }
 
     package func locate(description: String, selection: AgentModelSelection) async throws -> (x: Int, y: Int, width: Int, height: Int, found: Bool) {
         let shot = try await surface.screenshot()
-        let output = try await ModelClient.completeVision(selection: selection, prompt: "Locate: \(description)",
-                                                          jpegData: shot.jpegData) { worker in
+        func locateInstructions(_ worker: AgentModelSelection) -> String {
             let coordHint = ModelClient.usesNormalized1000Coords(worker)
                 ? "Use 0..1000 normalized coordinates."
                 : "Use exact pixel coordinates in \(shot.width)x\(shot.height)."
@@ -297,8 +296,9 @@ package final class AgentRunner: @unchecked Sendable {
             Respond with STRICT JSON ONLY: {"found":true,"x":N,"y":N} or {"found":false}.
             """
         }
-        let normalized = ModelClient.usesNormalized1000Coords(output.selection)
-        let reply = output.text
+        let normalized = ModelClient.usesNormalized1000Coords(selection)
+        let reply = try await ModelClient.complete(selection: selection, system: locateInstructions(selection),
+                                                   userPrompt: "Locate: \(description)", jpegData: shot.jpegData)
         guard let obj = Self.parseJSONObject(reply), (obj["found"] as? Bool) == true,
               let rawX = (obj["x"] as? NSNumber)?.doubleValue,
               let rawY = (obj["y"] as? NSNumber)?.doubleValue else {

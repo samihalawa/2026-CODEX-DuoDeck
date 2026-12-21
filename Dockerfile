@@ -2,7 +2,7 @@ FROM node:22-alpine
 WORKDIR /app
 ARG SOURCE_COMMIT=unpublished
 ENV SOURCE_COMMIT=$SOURCE_COMMIT
-ENV DUODECK_VERSION=1.5.3
+ENV DUODECK_VERSION=1.5.4
 ENV NODE_ENV=production
 ENV PORT=3000
 COPY apps/web/package.json ./package.json

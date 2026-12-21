@@ -600,26 +600,52 @@ extension StreamClient {
     func syncPreviews(to style: ConnectionList.Style) {
         guard style != previewStyle else { return }
         previewStyle = style
+        previewLoadGeneration &+= 1
+        let generation = previewLoadGeneration
         let dir = Self.previewsDirectory
-        let files = dir.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
-        let plan = ConnectionList.previewPlan(style: style, files: files, savedMacIDs: Set(savedMacs.map(\.macID)))
-        if !savedMacsSeeded, let dir {
-            for stale in plan.delete { try? FileManager.default.removeItem(at: dir.appendingPathComponent(stale)) }
-        }
-        var shown: [String: UIImage] = [:]
-        if let dir {
-            for macID in plan.show {
-                guard let name = ConnectionList.previewFileName(for: macID),
-                      let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
-                      let image = UIImage(data: data) else { continue }
-                shown[macID] = image
+        let savedIDs = Set(savedMacs.map(\.macID))
+        let isSeeded = savedMacsSeeded
+        // Disk enumeration, reads and the preview plan do not block the chooser while it appears.
+        // Read JPEG bytes off the main actor; UIImage instances stay on the main actor.
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> (ConnectionList.PreviewPlan, [String: Data], Int) in
+                let files = dir.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
+                let plan = ConnectionList.previewPlan(style: style, files: files, savedMacIDs: savedIDs)
+                var payloads: [String: Data] = [:]
+                if style == .tiles, let dir {
+                    for macID in plan.show {
+                        guard let name = ConnectionList.previewFileName(for: macID),
+                              let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { continue }
+                        payloads[macID] = data
+                    }
+                }
+                return (plan, payloads, files.filter { $0.hasSuffix(".jpg") }.count)
+            }.value
+            guard let self, self.previewStyle == style, self.previewLoadGeneration == generation else { return }
+            let (plan, payloads, fileCount) = result
+            let liveIDs = Set(self.savedMacs.map(\.macID))
+            guard liveIDs == savedIDs else {
+                // The cache snapshot belongs to a previous saved-Mac set. Restart once with current state.
+                self.previewStyle = nil
+                self.syncPreviews(to: style)
+                return
             }
+            if !isSeeded, !self.savedMacsSeeded, let dir {
+                for stale in plan.delete { try? FileManager.default.removeItem(at: dir.appendingPathComponent(stale)) }
+            }
+            var shown: [String: UIImage] = [:]
+            for (macID, data) in payloads {
+                if let image = UIImage(data: data) { shown[macID] = image }
+            }
+            // A capture can land while disk I/O is pending. Prefer current in-memory pictures over
+            // older cached files so opening the chooser cannot roll a fresh preview backward.
+            for (macID, image) in self.macPreviews where liveIDs.contains(macID) { shown[macID] = image }
+            if !(shown.isEmpty && self.macPreviews.isEmpty) { self.macPreviews = shown }
+            #if DEBUG
+            print("tiles: \(style): \(shown.count) picture\(shown.count == 1 ? "" : "s") shown, \(fileCount - plan.delete.count) kept"
+                  + (plan.delete.isEmpty ? "" : ", \(plan.delete.count) of Macs no longer saved deleted"))
+            #endif
         }
-        if !(shown.isEmpty && macPreviews.isEmpty) { macPreviews = shown }
-        #if DEBUG
-        print("tiles: \(style): \(shown.count) picture\(shown.count == 1 ? "" : "s") shown, \(files.filter { $0.hasSuffix(".jpg") }.count - plan.delete.count) kept"
-              + (plan.delete.isEmpty ? "" : ", \(plan.delete.count) of Macs no longer saved deleted"))
-        #endif
     }
 
     /// A session's end with tiles on, once its last keyframe is decoded (`tearDown`, `takePreview`): the

@@ -1582,7 +1582,8 @@ struct ConnectScreen: View {
 
     private func savedRowItself(_ entry: Entry) -> some View {
         let shown = MacRow.Word(entry.mac)
-        return MacRow(name: entry.name, desktop: MacRow.isDesktop(entry.mac.name), word: shown) { tap(entry.mac) }
+        return MacRow(name: entry.name, desktop: MacRow.isDesktop(entry.mac.name), word: shown,
+                      picture: client.macPreviews[entry.id]) { tap(entry.mac) }
             .tag(entry.id)
             .contextMenu { menu(for: entry) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -1754,7 +1755,11 @@ private struct MacsBar: ViewModifier {
             .navigationTitle("Macs")
             .navigationBarTitleDisplayMode(large && heightClass != .compact ? .large : .inline)
             .toolbarTitleMenu {
-                if hasMacs { Button("Edit", systemImage: "checkmark.circle", action: edit) }
+                Button("Settings", systemImage: "gearshape", action: settings)
+                if hasMacs {
+                    Divider()
+                    Button("Edit", systemImage: "checkmark.circle", action: edit)
+                }
             }
             .toolbar {
                 if editing {
@@ -1766,9 +1771,6 @@ private struct MacsBar: ViewModifier {
                             .disabled(forgetCount == 0)
                     }
                 } else {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: settings) { Label("Settings", systemImage: "gearshape") }
-                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: add) { Label("Add Mac", systemImage: "plus") }
                             .accessibilityHint("Scan or enter a pairing code from your Mac.")
@@ -1817,28 +1819,41 @@ struct MacRow: View {
     let name: String
     let desktop: Bool
     let word: Word
+    var picture: UIImage? = nil
     let action: () -> Void
     @ScaledMetric(relativeTo: .subheadline) private var dot: CGFloat = 8
 
     var body: some View {
         Button(action: action) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    if let text = word.text {
-                        HStack(spacing: Space.s1) {
-                            Circle().fill(word.color).frame(width: dot, height: dot)
-                            Text(text)
+            HStack(spacing: Space.s3) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                        if let text = word.text {
+                            HStack(spacing: Space.s1) {
+                                Circle().fill(word.color).frame(width: dot, height: dot)
+                                Text(text)
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(word.tone == .attention ? Color.orange : Color.secondary)
                         }
-                        .font(.subheadline)
-                        .foregroundStyle(word.tone == .attention ? Color.orange : Color.secondary)
                     }
+                } icon: {
+                    Image(systemName: desktop ? "desktopcomputer" : "laptopcomputer")
                 }
-            } icon: {
-                Image(systemName: desktop ? "desktopcomputer" : "laptopcomputer")
+                Spacer(minLength: Space.s1)
+                if let picture {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 56, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .accessibilityHidden(true)
+                }
             }
+            .contentShape(Rectangle())
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(word.text.map { "\(name), \($0)" } ?? name)

@@ -53,6 +53,12 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(message.contains("sample-private-text"))
     }
 
+    func testUnifiedAssistantRequiresAnExactControlRequest() {
+        XCTAssertTrue(AgentManager.requestsDesktop("\n<use_mac/>\n"))
+        XCTAssertFalse(AgentManager.requestsDesktop("You can use <use_mac/> to control the Mac."))
+        XCTAssertFalse(AgentManager.requestsDesktop("Here’s how to open the app."))
+    }
+
     func testNativeControlLeasePreventsOverlappingMCPInput() async throws {
         let server = makeServer()
         XCTAssertTrue(server.acquireDesktop())
