@@ -272,6 +272,34 @@ enum LockPolicy {
     /// from this session a capture shows this session's own desktop, never the login window.
     static let lockScreenStreams = true
 
+    /// Display metadata for choosing which screen carries the lock UI (pure, Foundation only).
+    struct LockDisplayInfo: Equatable, Sendable {
+        var id: UInt32
+        var vendorID: UInt32
+        var isMain: Bool
+    }
+
+    /// Virtual display vendor IDs created by DuoDeck (`0x5111` virtual stage, `0x5112` vertical mirror).
+    /// `loginwindow` only paints its lock UI on physical displays (or mirrored sets), never on these.
+    static let virtualVendorIDs: Set<UInt32> = [0x5111, 0x5112]
+
+    /// Picks the display to capture while `reading == .screenLocked`:
+    /// 1. A non-virtual online display that carries a `loginwindow` shielding window.
+    /// 2. The main display if non-virtual.
+    /// 3. The first online non-virtual display.
+    /// 4. Falls back to `displays.first?.id` only if no physical display is online.
+    static func lockDisplayID(displays: [LockDisplayInfo], loginWindowDisplayIDs: [UInt32], mainDisplayID: UInt32) -> UInt32? {
+        guard !displays.isEmpty else { return nil }
+        let physical = displays.filter { !virtualVendorIDs.contains($0.vendorID) }
+        if let hit = loginWindowDisplayIDs.first(where: { id in physical.contains(where: { $0.id == id }) }) {
+            return hit
+        }
+        if let main = physical.first(where: { $0.id == mainDisplayID || $0.isMain }) {
+            return main.id
+        }
+        return physical.first?.id ?? displays.first?.id
+    }
+
     /// Who types at the Mac.
     enum Input: Equatable, Sendable {
         case everyone

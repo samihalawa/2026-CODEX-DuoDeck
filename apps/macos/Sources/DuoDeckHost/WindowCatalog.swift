@@ -20,6 +20,7 @@ final class WindowCatalog {
     private(set) var windows: [SCWindow] = []
     private(set) var infos: [WindowInfo] = []
     private(set) var display: SCDisplay?
+    private(set) var displays: [SCDisplay] = []
     private(set) var captureIssue: CaptureIssue?
     var onCaptureIssueChanged: (() -> Void)?
 
@@ -330,6 +331,7 @@ final class WindowCatalog {
         appliedSeq = seq
         lookedAt = .now
         ownApplication = content.applications.first { $0.processID == Self.ownPID }
+        displays = content.displays
         if let preferredDisplayID,
            let match = content.displays.first(where: { $0.displayID == preferredDisplayID }) {
             display = match

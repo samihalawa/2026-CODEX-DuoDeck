@@ -429,6 +429,7 @@ final class StreamServer {
     private let testHost: Bool
     private var peerToPeer = false                   // what `listener` was built with
     private var wantedPeerToPeer = false             // the newest request
+    private var pausedPeerToPeer = false             // paused while an infrastructure home client streams (AWDL causes ~97 ms/524 ms Wi-Fi stalls)
     /// A replacement under way, numbered so a late callback or timer of an earlier one is a no-op:
     /// the old listener cancelling, then the new one bound and waiting to be advertised.
     private enum Swap: Equatable { case idle, cancelling(Int), settling(Int) }
@@ -724,14 +725,36 @@ final class StreamServer {
     func setPeerToPeer(_ on: Bool) {
         queue.async { [self] in
             wantedPeerToPeer = on
-            if started { beginSwap() }
+            updatePeerToPeer()
         }
+    }
+
+    /// On `queue`. Keeps AWDL off while at least one home client streams over infrastructure Wi-Fi/wired
+    /// (and no client is currently on AWDL), so the Mac's single radio does not hop off-channel every 524 ms.
+    private func effectivePeerToPeer() -> Bool {
+        guard wantedPeerToPeer else { return false }
+        let homeClients = clients.values.filter { !$0.route.isRemote }
+        guard !homeClients.isEmpty else { return true }
+        if homeClients.contains(where: { runsPeerToPeer($0.connection) }) { return true }
+        return false
+    }
+
+    /// On `queue`. Recomputes whether the listener should advertise AWDL right now.
+    private func updatePeerToPeer() {
+        let shouldPause = wantedPeerToPeer && !effectivePeerToPeer()
+        if shouldPause != pausedPeerToPeer {
+            pausedPeerToPeer = shouldPause
+            print(shouldPause
+                  ? "Direct wireless paused while streaming over the network (keeps Wi-Fi fast); it resumes when you disconnect."
+                  : "Direct wireless resumed.")
+        }
+        if started { beginSwap() }
     }
 
     /// On `queue`. Starts replacing the listener when the wanted flag differs from the one it was
     /// built with, unless a replacement is under way: that one looks again when it settles.
     private func beginSwap() {
-        guard started, swap == .idle, wantedPeerToPeer != peerToPeer else { return }
+        guard started, swap == .idle, effectivePeerToPeer() != peerToPeer else { return }
         swapCount += 1
         let n = swapCount
         swap = .cancelling(n)
@@ -762,16 +785,17 @@ final class StreamServer {
             replacementFailed(.posix(.EADDRINUSE), swap: n)
             return
         }
+        let targetPeerToPeer = effectivePeerToPeer()
         let l: NWListener
         do {
-            l = try makeListener(peerToPeer: wantedPeerToPeer, port: port)
+            l = try makeListener(peerToPeer: targetPeerToPeer, port: port)
         } catch {
             replacementFailed(error as? NWError ?? .posix(.EINVAL), swap: n)
             return
         }
         wire(l)
         listener = l
-        peerToPeer = wantedPeerToPeer
+        peerToPeer = targetPeerToPeer
         l.start(queue: queue)
         queue.asyncAfter(deadline: .now() + Self.advertiseDelay) { [weak self, weak l] in
             guard let self, let l else { return }
@@ -787,11 +811,12 @@ final class StreamServer {
     private func settled(_ l: NWListener, swap n: Int) {
         guard swap == .settling(n), l === listener else { return }
         swap = .idle
-        if wantedPeerToPeer != peerToPeer { beginSwap(); return }
+        if effectivePeerToPeer() != peerToPeer { beginSwap(); return }
         l.service = makeService()
         let at = l.port.map { " on port \($0.rawValue)" } ?? ""
-        print("Direct wireless \(peerToPeer ? "on" : "off"): listening\(at) again" + (serviceNameAndType == nil ? "." : ", advertised again."))
-        if !peerToPeer { disconnectPeerToPeerClients() }
+        let note = pausedPeerToPeer ? " (paused for network stream)" : ""
+        print("Direct wireless \(peerToPeer ? "on" : "off")\(note): listening\(at) again" + (serviceNameAndType == nil ? "." : ", advertised again."))
+        if !wantedPeerToPeer { disconnectPeerToPeerClients() }
     }
 
     /// On `queue`, once the listener runs without peer-to-peer: disconnects every client that still
@@ -1005,6 +1030,7 @@ final class StreamServer {
             guard link != client.link else { return }
             client.link = link
             self.onClientRouteChanged?(connection, link)
+            self.updatePeerToPeer()
         }
         connection.start(queue: queue)
     }
@@ -1018,6 +1044,7 @@ final class StreamServer {
         onClientCountChanged?(clients.count)
         updateTicking()
         updateSweep()
+        updatePeerToPeer()
     }
 
     /// A session a TLS door admitted, already `.ready` and pinned, once the device gate has let it
@@ -1054,6 +1081,7 @@ final class StreamServer {
                 guard link != client.link else { return }
                 client.link = link
                 self.onClientRouteChanged?(connection, link)
+                self.updatePeerToPeer()
             }
         }
         register(client)
@@ -1375,6 +1403,7 @@ final class StreamServer {
         onClientCountChanged?(clients.count)
         updateTicking()
         updateSweep()
+        updatePeerToPeer()
         if client.audioCodec != nil { updateAudioListeners() }
     }
 

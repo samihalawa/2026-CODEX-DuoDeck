@@ -990,5 +990,19 @@ check(sessionsBroken == 0, "\(sessionsRun) random sessions: no window starts whi
 check(returned > 150 && lockedSettles > 1_000 && refusedSeen > 1_000,
       "the random sessions reach what they test: \(returned) windows came back after an unlock, \(lockedSettles) settled locked, \(refusedSeen) steps after a refused pick")
 
+// Lock display selection: prefer physical display with loginwindow shielding window, never virtual displays.
+let physMain = LockPolicy.LockDisplayInfo(id: 1, vendorID: 0x0610, isMain: true)
+let physExt = LockPolicy.LockDisplayInfo(id: 2, vendorID: 0x10AC, isMain: false)
+let virtStage = LockPolicy.LockDisplayInfo(id: 3, vendorID: 0x5111, isMain: false)
+let virtMirror = LockPolicy.LockDisplayInfo(id: 4, vendorID: 0x5112, isMain: true)
+check(LockPolicy.lockDisplayID(displays: [virtMirror, virtStage, physMain, physExt], loginWindowDisplayIDs: [4, 2], mainDisplayID: 4) == 2,
+      "lockDisplayID ignores virtual displays and picks the physical display carrying loginwindow")
+check(LockPolicy.lockDisplayID(displays: [virtMirror, physExt, physMain], loginWindowDisplayIDs: [], mainDisplayID: 1) == 1,
+      "lockDisplayID falls back to physical main display when loginwindow list is empty")
+check(LockPolicy.lockDisplayID(displays: [virtStage, virtMirror, physExt], loginWindowDisplayIDs: [], mainDisplayID: 4) == 2,
+      "lockDisplayID falls back to first physical display when main display is virtual")
+check(LockPolicy.lockDisplayID(displays: [], loginWindowDisplayIDs: [1], mainDisplayID: 1) == nil,
+      "lockDisplayID returns nil when no displays are online")
+
 print("\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

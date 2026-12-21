@@ -276,9 +276,13 @@ package final class StreamCoordinator {
     private var viewportArrivedWhileSwitching = false
     /// The last client left mid-switch, when `select(.none)` would have been refused (or `active`
     /// still named the old source): applied once the switch settles, if the room is still empty.
-    /// Matters most with `--virtual-display`, where a switch can take seconds and would otherwise
-    /// leave the window on the virtual display, streaming to nobody.
     private var deselectWhenSettled = false
+    /// Warm resume grace timer (R3): keep capture/encoder alive for 45 s after the last client leaves
+    /// so app-switching back on iPhone gets an immediate keyframe without cold-starting ScreenCaptureKit.
+    private var warmGraceTask: Task<Void, Never>?
+    private static let warmGraceDuration: Duration = .seconds(45)
+    /// The display ID captured by the active Desktop stream (used to ensure lock screen uses a physical display).
+    private var activeDesktopDisplayID: CGDirectDisplayID?
     /// The Mac's cursor shape, streamed to the clients that draw the pointer themselves.
     let cursorShapes = CursorShapeWatcher()
     private let macName = Host.current().localizedName ?? "Mac"
@@ -616,34 +620,21 @@ package final class StreamCoordinator {
                 // SessionLock looks once a second while someone watches, and at once as the first comes.
                 SessionLock.shared.devices(count)
                 self.catalog.clientCount = count          // the catalog idles itself at 0
-                // Nobody is watching: stop capturing and encoding. The next client picks afresh.
-                if count == 0 { self.viewport = nil; self.clientFPS = [:]; self.fitScales = [:] }   // the next device starts from scratch
-                if count == 0 { self.gestureChords.forget() }                 // and did not open a view it could close
-                // On the software encoder, the hardware is checked only while someone watches.
-                if count == 0 { self.stopRecheck() } else { self.devicesPresent(firstArrived: wasEmpty) }
-                // With nobody left, no window comes back at the unlock (LockPolicy.Restore).
-                if count == 0 {
-                    self.restore.devicesLeft()
-                    self.catalog.preferredDisplayID = nil
-                    let restoredDisplay = self.displayResolution.restoreSync()
-                    if self.pendingConfig?.displayMode != nil || self.config.displayMode != nil {
-                        self.pendingConfig?.displayMode = nil
-                        self.config.displayMode = nil
-                        self.onDisplayModeReset?()
-                    }
-                    if restoredDisplay {
-                        Task { @MainActor in
-                            await self.catalog.refreshWindows()
-                            self.publishSettings()
-                        }
-                    }
-                }
                 if count > 0 {
+                    self.warmGraceTask?.cancel()
+                    self.warmGraceTask = nil
                     self.deselectWhenSettled = false
-                } else if self.switching {
-                    self.deselectWhenSettled = true     // `select` would refuse it now; its tail applies it
-                } else if self.active != .none {
-                    await self.select(.none)
+                    self.devicesPresent(firstArrived: wasEmpty)
+                } else {
+                    self.gestureChords.forget()           // next device did not open a view it could close
+                    self.stopRecheck()
+                    if self.shuttingDown || self.lockReading == .offConsole {
+                        self.warmGraceTask?.cancel()
+                        self.warmGraceTask = nil
+                        await self.teardownWhenEmpty()
+                    } else {
+                        self.scheduleWarmGraceTeardown()
+                    }
                 }
             }
         }
@@ -1508,12 +1499,80 @@ package final class StreamCoordinator {
     private func enforceLock() async {
         // With no device left, the client count's own select(.none) stops the stream instead.
         guard lockReading.locked, !switching, catalog.clientCount > 0 else { return }
-        // The Desktop already as this reading has it (the placeholder, or the display where it may stream:
-        // a locked screen with `LockPolicy.lockScreenStreams`); else the Desktop again, so another user
-        // taking the console turns the display into the placeholder, and this session back on it, locked,
-        // turns the placeholder into the lock screen.
-        if active == .desktop, placeholderStreams != LockPolicy.allowed(lockReading).display { return }
+        if lockReading == .offConsole {
+            warmGraceTask?.cancel()
+            warmGraceTask = nil
+        }
+        let allowsDisplay = LockPolicy.allowed(lockReading).display
+        if allowsDisplay, displayResolution.captureDisplayID != nil {
+            // Undo any virtual vertical-mirror display while locked so loginwindow paints on the real screen.
+            displayResolution.restoreSync()
+            catalog.preferredDisplayID = nil
+        }
+        let needsPhysicalSwap: Bool = {
+            guard allowsDisplay, active == .desktop, !placeholderStreams else { return false }
+            guard let id = activeDesktopDisplayID else { return true }
+            return LockPolicy.virtualVendorIDs.contains(CGDisplayVendorNumber(id))
+        }()
+        if active == .desktop, placeholderStreams != allowsDisplay, !needsPhysicalSwap { return }
         await select(.desktop)
+    }
+
+    private func scheduleWarmGraceTeardown() {
+        warmGraceTask?.cancel()
+        warmGraceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.warmGraceDuration)
+            guard !Task.isCancelled, let self, self.catalog.clientCount == 0 else { return }
+            self.warmGraceTask = nil
+            await self.teardownWhenEmpty()
+        }
+    }
+
+    private func teardownWhenEmpty() async {
+        viewport = nil
+        clientFPS = [:]
+        fitScales = [:]
+        restore.devicesLeft()
+        catalog.preferredDisplayID = nil
+        let restoredDisplay = displayResolution.restoreSync()
+        if pendingConfig?.displayMode != nil || config.displayMode != nil {
+            pendingConfig?.displayMode = nil
+            config.displayMode = nil
+            onDisplayModeReset?()
+        }
+        if restoredDisplay {
+            await catalog.refreshWindows()
+            publishSettings()
+        }
+        if switching {
+            deselectWhenSettled = true
+        } else if active != .none {
+            await select(.none)
+        }
+    }
+
+    /// Physical display IDs carrying a `loginwindow` shielding window at lock level.
+    static func loginWindowDisplayIDs() -> [CGDirectDisplayID] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        let shieldLevel = Int(CGShieldingWindowLevel())
+        var result: [CGDirectDisplayID] = []
+        for entry in list {
+            guard let owner = entry[kCGWindowOwnerName as String] as? String, owner == "loginwindow",
+                  let layer = entry[kCGWindowLayer as String] as? Int, layer >= shieldLevel,
+                  let boundsDict = entry[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
+                  !rect.isEmpty else { continue }
+            var ids = [CGDirectDisplayID](repeating: 0, count: 8)
+            var count: UInt32 = 0
+            if CGGetDisplaysWithRect(rect, 8, &ids, &count) == .success {
+                for id in ids.prefix(Int(count)) where !result.contains(id) {
+                    result.append(id)
+                }
+            }
+        }
+        return result
     }
 
     /// A switch to a window found this Mac locked just before the window would be staged or its pipeline
@@ -1557,6 +1616,11 @@ package final class StreamCoordinator {
         if let next = restore.afterUnlock(listed: catalog.infos.map(\.id), active: active, placeholder: placeholderStreams,
                                           devices: catalog.clientCount, reading: lockReading) {
             await select(next)
+        } else if active == .desktop, let mode = config.displayMode, mode != "native", !mode.isEmpty {
+            if await displayResolution.apply(modeID: mode, viewport: viewport) {
+                catalog.preferredDisplayID = displayResolution.captureDisplayID
+                await select(.desktop)
+            }
         }
     }
 
@@ -1941,7 +2005,7 @@ package final class StreamCoordinator {
                 displayChanged = displayResolution.restoreSync()
                 catalog.preferredDisplayID = nil
             }
-        } else if config.displayMode != previousDisplayMode || (config.displayMode != nil && config.displayMode?.hasPrefix("vertical:") == true && source == .desktop) {
+        } else if !lockReading.locked, (config.displayMode != previousDisplayMode || (config.displayMode != nil && config.displayMode?.hasPrefix("vertical:") == true && source == .desktop)) {
             if config.displayMode != previousDisplayMode, config.displayMode != nil, virtualDisplay, source != .desktop {
                 source = .desktop
             }
@@ -2203,7 +2267,25 @@ package final class StreamCoordinator {
             resolved = await catalog.resolveOwnApplication()
             guard !shuttingDown else { return nil }
         }
-        guard let d = catalog.display else { return nil }
+        guard let fallback = catalog.display else { return nil }
+        let chosen: SCDisplay
+        if lockReading == .screenLocked {
+            let infos = catalog.displays.map {
+                LockPolicy.LockDisplayInfo(id: $0.displayID, vendorID: CGDisplayVendorNumber($0.displayID),
+                                           isMain: $0.displayID == CGMainDisplayID())
+            }
+            if let wanted = LockPolicy.lockDisplayID(displays: infos, loginWindowDisplayIDs: Self.loginWindowDisplayIDs(),
+                                                     mainDisplayID: CGMainDisplayID()),
+               let match = catalog.displays.first(where: { $0.displayID == wanted }) {
+                chosen = match
+            } else {
+                chosen = fallback
+            }
+        } else {
+            chosen = fallback
+        }
+        activeDesktopDisplayID = chosen.displayID
+        let d = chosen
         let own = catalog.ownApplication ?? resolved      // the newest look's, read with its display
         let displayFilter = own.map { SCContentFilter(display: d, excludingApplications: [$0], exceptingWindows: []) }
             ?? SCContentFilter(display: d, excludingWindows: [])
