@@ -84,6 +84,13 @@
     <h2>Update checks</h2>
     <p>When DuoDeck Host checks for updates, it asks GitHub Releases for the latest version. GitHub receives the request's IP address and the app version. You can turn off automatic checks in DuoDeck Host's settings.</p>
 
+    <h2>Data retention</h2>
+    <p><strong>Remote Control (MCP) relay data:</strong> Screenshots and JSON-RPC payloads are relayed transiently in memory and are <strong>not retained</strong> after each request completes (zero seconds on disk, no database storage, no backup archive). The SHA-256 hash of your active routing token is kept in memory only while DuoDeck Host maintains its relay connection and is removed immediately when you disconnect, disable Remote Control (MCP), or revoke the token.</p>
+    <p><strong>Optional Megawebs account data:</strong> Account profile data (name, email address, account identifier) is retained only while your account remains active and is deleted upon request to <a href="mailto:support@megawebs.com">support@megawebs.com</a> or via account deletion in the app. Website analytics consent choices stay in your browser until you clear them.</p>
+
+    <h2>Personal-data practices beyond core functionality</h2>
+    <p>DuoDeck does not collect, sell, rent, share, or monetize personal data for advertising, marketing, cross-app tracking, or user profiling. No third-party advertising SDKs, data brokers, or AI model training pipelines receive your screenshots, keystrokes, clipboard, or account information. Optional site analytics on <code>posthog.megawebs.com</code> run only if you explicitly click Accept on the website banner.</p>
+
     <h2>Contact</h2>
     <p>Privacy questions: <a href="mailto:support@megawebs.com">support@megawebs.com</a>.</p>
   </main>
