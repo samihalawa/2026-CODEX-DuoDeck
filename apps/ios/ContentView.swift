@@ -1367,6 +1367,7 @@ struct ConnectScreen: View {
 
     private func macsList(twoColumns: Bool) -> some View {
         let entries = savedEntries
+        let showsEmptyState = entries.isEmpty && nearby.isEmpty
         let first = entries.first?.id
         let rowSelection: Binding<Set<String>> = editing ? $selection
             : .constant(twoColumns ? Set([first].compactMap { $0 }) : [])
@@ -1375,7 +1376,7 @@ struct ConnectScreen: View {
             savedSections(entries)
             if !editing {
                 nearbySection
-                if entries.isEmpty { emptyState(actions: true, text: true) }
+                if showsEmptyState { emptyState(actions: true, text: true) }
             }
         }
         .listStyle(.insetGrouped)
@@ -1406,12 +1407,13 @@ struct ConnectScreen: View {
     /// above the gutter and its buttons below (layouts.md rule 8).
     private func uprightList(foldY: CGFloat) -> some View {
         let entries = savedEntries
+        let showsEmptyState = entries.isEmpty && nearby.isEmpty
         // One column at full height (layouts.md rule 3): saved Macs, then below the gutter Connect to
         // the last Mac and Nearby; the FoldSpacer keeps every row off the gutter at rest.
         return List(selection: editing ? $selection : .constant([])) {
             callouts
             savedSections(entries)
-            if entries.isEmpty, !editing { emptyState(actions: false, text: true) }
+            if showsEmptyState, !editing { emptyState(actions: false, text: true) }
             if let last = entries.first, !editing {
                 Section {
                     foldSpacerRow(before: "connect")
@@ -1425,7 +1427,7 @@ struct ConnectScreen: View {
                     .foldMeasured("connect", onFold: true, report: reportFoldRow)
                 }
             }
-            if entries.isEmpty, !editing { emptyState(actions: true, text: false) }
+            if showsEmptyState, !editing { emptyState(actions: true, text: false) }
             if !editing { nearbySection }
         }
         .listStyle(.insetGrouped)
