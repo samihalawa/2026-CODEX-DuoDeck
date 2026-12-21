@@ -1461,6 +1461,11 @@ package final class StreamCoordinator {
     private func lockChanged() async {
         let now = lockReading
         if !LockPolicy.allowed(now).pointer { preview.image = nil }   // nothing of a locked Mac on its own window
+        if now == .offConsole, catalog.clientCount == 0, warmGraceTask != nil {
+            warmGraceTask?.cancel()
+            warmGraceTask = nil
+            await teardownWhenEmpty()
+        }
         guard lockGate.established else { return }
         let was = lockActedOn
         lockActedOn = now
@@ -2421,6 +2426,7 @@ package final class StreamCoordinator {
             }
         }
         placeholderStreams = picture == .placeholder
+        if picture == .placeholder || source == .none { activeDesktopDisplayID = nil }
         active = source
         streamDisplayScale = displayScale
         injector.displayScale = displayScale

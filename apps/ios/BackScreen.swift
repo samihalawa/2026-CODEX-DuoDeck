@@ -40,13 +40,29 @@ enum BackScreenMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The stored mode; the retired "Mirror · Fill Screen" reads as Mirror (it fits).
+    /// The stored mode; the retired "Mirror · Fill Screen" reads as Mirror (smart zoom-fill).
     static func stored(_ raw: String?) -> BackScreenMode {
         if raw == "mirrorFill" { return .mirror }
         return BackScreenMode(rawValue: raw ?? "") ?? .off
     }
 
     static var current: BackScreenMode { stored(UserDefaults.standard.string(forKey: key)) }
+}
+
+/// How the outer screen mirrors the Mac when `BackScreenMode` is `.mirror`.
+enum BackMirrorStyle: String, CaseIterable, Identifiable {
+    /// Smart mirror (default): fills the whole outer screen whatever the orientation mismatch,
+    /// zooms smoothly around the pointer while moving, and eases back out when idle.
+    case smart
+    /// Shows the entire Mac screen fitted inside the outer screen.
+    case whole
+
+    static let key = "DuoDeck.backMirrorStyle"
+    var id: String { rawValue }
+    var title: String { self == .smart ? "Smart" : "Whole screen" }
+    static func stored(_ raw: String?) -> BackMirrorStyle {
+        BackMirrorStyle(rawValue: raw ?? "") ?? .smart
+    }
 }
 
 // MARK: - Camera
@@ -251,12 +267,14 @@ struct BackScreenHost: ViewModifier {
 struct BackScreenSurface: View {
     @ObservedObject var client: StreamClient
     @AppStorage(BackScreenMode.key) private var raw = BackScreenMode.off.rawValue
+    @AppStorage(BackMirrorStyle.key) private var mirrorStyleRaw = BackMirrorStyle.smart.rawValue
     @AppStorage(SessionPreferences.pointerSpeed) private var speed = 1.25
     @AppStorage(SessionPreferences.haptics) private var haptics = true
     /// The trackpad's hint shows until the first touch on it.
     @State private var padUsed = false
 
     private var mode: BackScreenMode { BackScreenMode.stored(raw) }
+    private var mirrorStyle: BackMirrorStyle { BackMirrorStyle.stored(mirrorStyleRaw) }
 
     /// Content drawn flat (BackScreen page): black ground, system type in white, nothing else.
     var body: some View {
@@ -266,7 +284,7 @@ struct BackScreenSurface: View {
             case .off:
                 EmptyView()
             case .mirror:
-                BackMirror(client: client, fill: false)
+                BackMirror(client: client, fill: mirrorStyle == .smart, smartZoom: mirrorStyle == .smart)
                     .id("back-mirror-layer")
             case .trackpad:
                 if !padUsed {
@@ -319,10 +337,12 @@ struct BackScreenSurface: View {
 private struct BackMirror: UIViewRepresentable {
     let client: StreamClient
     let fill: Bool
+    var smartZoom: Bool = false
 
     func makeUIView(context: Context) -> BackMirrorView {
         let view = BackMirrorView()
         view.source = client.displayView
+        view.smartZoom = smartZoom
         view.fill = fill
         view.videoSize = client.videoSize
         return view
@@ -330,6 +350,7 @@ private struct BackMirror: UIViewRepresentable {
 
     func updateUIView(_ view: BackMirrorView, context: Context) {
         view.source = client.displayView
+        view.smartZoom = smartZoom
         view.fill = fill
         view.videoSize = client.videoSize
     }
@@ -356,12 +377,22 @@ final class BackMirrorView: UIView {
         }
     }
     var fill = false { didSet { if fill != oldValue { modeChanged() } } }
+    var smartZoom = false { didSet { if smartZoom != oldValue { modeChanged() } } }
     var videoSize: CGSize = .zero { didSet { if videoSize != oldValue { setNeedsLayout() } } }
     private var link: CADisplayLink?
+    private var lastTick: CFTimeInterval = 0
     private var hadNonZeroBounds = false
     private var sceneObserver: NSObjectProtocol?
-    /// Where the filled picture is centred, a fraction of what overflows on each axis (0…1).
+    /// Where the filled picture is centred, a fraction of the picture (0…1).
     private var focus = CGPoint(x: 0.5, y: 0.5)
+    private var focusVelocity = CGPoint.zero
+    /// Dynamic zoom factor above aspect-fill (1.0 when idle, easing up to ~1.6 while moving).
+    private var zoomScale: CGFloat = 1.0
+    private var zoomVelocity: CGFloat = 0
+    private var lastRawPointer: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    private var moveStartedAt: CFTimeInterval = 0
+    private var lastMovedAt: CFTimeInterval = 0
+    private var delayedTarget: CGPoint = CGPoint(x: 0.5, y: 0.5)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -429,12 +460,57 @@ final class BackMirrorView: UIView {
         link = nil
     }
 
-    /// The pointer on the front, eased toward: a tenth of the way each frame, so the picture glides.
-    @objc private func step() {
-        let target = source?.pointerFraction ?? CGPoint(x: 0.5, y: 0.5)
-        let next = CGPoint(x: focus.x + (min(max(target.x, 0), 1) - focus.x) * 0.1,
-                           y: focus.y + (min(max(target.y, 0), 1) - focus.y) * 0.1)
-        guard abs(next.x - focus.x) > 0.0005 || abs(next.y - focus.y) > 0.0005 else { return }
+    /// Smart Mirror: aspect-fills the outer screen and smoothly zooms (~1.6×) around the pointer
+    /// after a 0.25 s delay with a 15% dead zone, critically damped smoothing (~0.35 s), and a
+    /// gentle ease back to 1.0× after 2.5 s idle. Driven entirely by CADisplayLink.
+    @objc private func step(_ displayLink: CADisplayLink) {
+        let now = displayLink.timestamp
+        let dt: CGFloat = lastTick > 0 ? CGFloat(min(max(now - lastTick, 1.0 / 120.0), 0.05)) : (1.0 / 60.0)
+        lastTick = now
+
+        let raw = source?.pointerFraction ?? CGPoint(x: 0.5, y: 0.5)
+        let clamped = CGPoint(x: min(max(raw.x, 0), 1), y: min(max(raw.y, 0), 1))
+        let movedDist = hypot(clamped.x - lastRawPointer.x, clamped.y - lastRawPointer.y)
+        if movedDist > 0.004 {
+            if now - lastMovedAt > 0.6 { moveStartedAt = now }
+            lastMovedAt = now
+            lastRawPointer = clamped
+        }
+
+        let isActive = smartZoom && lastMovedAt > 0 && (now - lastMovedAt) < 2.5
+        let pastFollowDelay = isActive && (now - moveStartedAt) >= 0.25
+
+        // Dead zone (15% diameter = 0.075 radius around target) keeps panning calm for small nudges.
+        if pastFollowDelay {
+            let dx = clamped.x - delayedTarget.x
+            let dy = clamped.y - delayedTarget.y
+            if hypot(dx, dy) > 0.075 {
+                delayedTarget = clamped
+            }
+        } else if !smartZoom {
+            delayedTarget = clamped
+        }
+
+        let targetZoom: CGFloat = (isActive && pastFollowDelay) ? 1.6 : 1.0
+        // Critically damped spring: omega = 2/tau. Faster in (~0.35 s), softer out (~0.6 s).
+        let zoomTau: CGFloat = targetZoom > zoomScale ? 0.35 : 0.60
+        let zoomOmega = 2.0 / zoomTau
+        let zAcc = zoomOmega * zoomOmega * (targetZoom - zoomScale) - 2.0 * zoomOmega * zoomVelocity
+        zoomVelocity += zAcc * dt
+        zoomScale = min(max(zoomScale + zoomVelocity * dt, 1.0), 1.8)
+
+        let panTarget = (smartZoom && !isActive && zoomScale < 1.03) ? clamped : delayedTarget
+        let panOmega: CGFloat = 2.0 / 0.35
+        let fxAcc = panOmega * panOmega * (panTarget.x - focus.x) - 2.0 * panOmega * focusVelocity.x
+        let fyAcc = panOmega * panOmega * (panTarget.y - focus.y) - 2.0 * panOmega * focusVelocity.y
+        focusVelocity.x += fxAcc * dt
+        focusVelocity.y += fyAcc * dt
+        let next = CGPoint(x: min(max(focus.x + focusVelocity.x * dt, 0), 1),
+                           y: min(max(focus.y + focusVelocity.y * dt, 0), 1))
+
+        let zoomChanged = abs(zoomVelocity) > 0.0005 || abs(targetZoom - zoomScale) > 0.0005
+        let panChanged = abs(next.x - focus.x) > 0.0003 || abs(next.y - focus.y) > 0.0003
+        guard zoomChanged || panChanged else { return }
         focus = next
         place(animated: false)
     }
@@ -447,7 +523,9 @@ final class BackMirrorView: UIView {
             displayLayer.frame = bounds
             return
         }
-        let size = Self.fillSize(video: videoSize, in: bounds.size)
+        let base = Self.fillSize(video: videoSize, in: bounds.size)
+        let scale = smartZoom ? zoomScale : 1.0
+        let size = CGSize(width: base.width * scale, height: base.height * scale)
         displayLayer.frame = CGRect(origin: Self.fillOrigin(size: size, in: bounds.size, focus: focus), size: size)
     }
 

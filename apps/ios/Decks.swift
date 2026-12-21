@@ -258,6 +258,9 @@ enum SessionPreferences {
     static let showTrackpadArea = "DuoDeck.showTrackpadArea"
     /// Layout › Hide Bar Automatically. On by default for landscape iPhone only.
     static let hideBarAutomatically = "DuoDeck.topBarAutoHide"
+    /// Layout › Remembered picture-vs-trackpad split fraction (0.35...1.0 in column; 0.35...0.70 upright).
+    static let splitRatioPortrait = "DuoDeck.splitRatioPortrait"
+    static let splitRatioUpright = "DuoDeck.splitRatioUpright"
     /// Pointer & Gestures › Tracking (mirror: More): "direct" (Touch) or "trackpad".
     static let tracking = "DuoDeck.screenTrackingMode"
     /// Pointer & Gestures › Hold to Zoom.

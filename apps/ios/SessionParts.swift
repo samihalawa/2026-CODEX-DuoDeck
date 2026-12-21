@@ -154,41 +154,60 @@ struct SessionBar: View {
     let menusClosed: () -> Void
     let editDecks: () -> Void
     let openSettings: () -> Void
+    var onTouch: () -> Void = {}
     let zoom: StreamZoomModel
     let arrangement: SessionArrangement
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: leave) {
-                Label("Macs", systemImage: "chevron.backward")
-                    .labelStyle(.titleAndIcon)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Macs")
-            .accessibilityHint("Ends the session")
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(client.macName.isEmpty ? "Mac" : client.macName)
-                    .font(.headline)
-                    .lineLimit(1)
-                if let status {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        GeometryReader { geo in
+            let narrow = geo.size.width < 390
+            HStack(spacing: narrow ? 2 : 4) {
+                Button(action: leave) {
+                    if narrow {
+                        Image(systemName: "chevron.backward")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 36, height: 44)
+                    } else {
+                        Label("Macs", systemImage: "chevron.backward")
+                            .labelStyle(.titleAndIcon)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(minHeight: 44)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Macs")
+                .accessibilityHint("Ends the session")
 
-            barButton("Apps", "square.grid.2x2", open: appsOpen, action: toggleApps)
-            SessionMenusButton(client: client, onOpen: menusOpened, onClose: menusClosed)
-            barButton(keyboardUp ? "Hide Keyboard" : "Keyboard", "keyboard", open: keyboardUp, action: toggleKeyboard)
-            DecksMenu(client: client, editDecks: editDecks)
-            MoreMenu(client: client, zoom: zoom, arrangement: arrangement, openSettings: openSettings)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(client.macName.isEmpty ? "Mac" : client.macName)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let status {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(-1)
+                .accessibilityElement(children: .combine)
+
+                // Ordered by frequency (R11): Keyboard, Decks, Menus, Apps, More.
+                barButton(keyboardUp ? "Hide Keyboard" : "Keyboard",
+                          keyboardUp ? "keyboard.chevron.compact.down" : "keyboard",
+                          open: keyboardUp,
+                          action: { onTouch(); toggleKeyboard() })
+                DecksMenu(client: client, editDecks: { onTouch(); editDecks() }, onTouch: onTouch)
+                SessionMenusButton(client: client, onOpen: { onTouch(); menusOpened() }, onClose: menusClosed)
+                barButton("Apps", "square.grid.2x2", open: appsOpen, action: { onTouch(); toggleApps() })
+                MoreMenu(client: client, zoom: zoom, arrangement: arrangement, openSettings: { onTouch(); openSettings() }, onTouch: onTouch)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 8)
         .frame(height: 52)
     }
 
@@ -237,15 +256,17 @@ struct DecksMenu: View {
     @AppStorage(SessionPreferences.showDeckRow) private var showDeckRow = true
     @AppStorage(SessionPreferences.haptics) private var haptics = true
     let editDecks: () -> Void
+    var onTouch: () -> Void = {}
 
     var body: some View {
         Menu {
-            Picker("Deck", selection: Binding(get: { store.current.id }, set: { store.select($0) })) {
+            Picker("Deck", selection: Binding(get: { store.current.id }, set: { onTouch(); store.select($0) })) {
                 ForEach(store.decks) { Text($0.displayName).tag($0.id) }
             }
             Section(store.current.displayName) {
                 ForEach(store.current.controls) { command in
                     Button {
+                        onTouch()
                         command.send(via: client, haptics: haptics)
                         DeckRowTip.used = true
                     } label: {
@@ -264,6 +285,7 @@ struct DecksMenu: View {
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
         }
+        .simultaneousGesture(TapGesture().onEnded { onTouch() })
         .menuOrder(.fixed)
     }
 }
@@ -275,8 +297,10 @@ struct MoreMenu: View {
     @ObservedObject var zoom: StreamZoomModel
     let arrangement: SessionArrangement
     let openSettings: () -> Void
+    var onTouch: () -> Void = {}
     @AppStorage(SessionPreferences.tracking) private var tracking = ScreenTrackingMode.trackpad.rawValue
     @AppStorage(BackScreenMode.key) private var backScreen = BackScreenMode.off.rawValue
+    @AppStorage(BackMirrorStyle.key) private var mirrorStyle = BackMirrorStyle.smart.rawValue
     @AppStorage(SessionPreferences.showTrackpadArea) private var showTrackpadArea = false
     @Environment(\.duoEnvironment) private var duo
 
@@ -303,12 +327,20 @@ struct MoreMenu: View {
                 .pickerStyle(.menu)
             }
             if duo.hinge != .unknown {
-                Picker(selection: Binding(get: { BackScreenMode.stored(backScreen).rawValue }, set: { backScreen = $0 })) {
+                Picker(selection: Binding(get: { BackScreenMode.stored(backScreen).rawValue }, set: { onTouch(); backScreen = $0 })) {
                     ForEach(BackScreenMode.allCases) { Text($0.title).tag($0.rawValue) }
                 } label: {
                     Label("Back Screen", systemImage: "iphone.gen3")
                 }
                 .pickerStyle(.menu)
+                if BackScreenMode.stored(backScreen) == .mirror {
+                    Picker(selection: Binding(get: { BackMirrorStyle.stored(mirrorStyle).rawValue }, set: { onTouch(); mirrorStyle = $0 })) {
+                        ForEach(BackMirrorStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                    } label: {
+                        Label("Mirror Style", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .pickerStyle(.menu)
+                }
             }
             Toggle(isOn: $showTrackpadArea) {
                 Label("Show Trackpad Area", systemImage: "rectangle.bottomthird.inset.filled")
@@ -320,6 +352,7 @@ struct MoreMenu: View {
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
         }
+        .simultaneousGesture(TapGesture().onEnded { onTouch() })
         .menuOrder(.fixed)
     }
 }
@@ -373,6 +406,7 @@ struct SessionKeyRow: View {
     @Binding var latched: KeyModifiers
     @Binding var locked: KeyModifiers
     let send: (InputEvent) -> Void
+    var dismissKeyboard: (() -> Void)? = nil
     @State private var heldCap = HeldCap()
     @State private var lastTap: (flag: UInt64, at: Double)? = nil
 
@@ -389,6 +423,17 @@ struct SessionKeyRow: View {
                 arrow("arrow.down", HIDKey.downArrow, label: "Down arrow")
                 arrow("arrow.up", HIDKey.upArrow, label: "Up arrow")
                 arrow("arrow.right", HIDKey.rightArrow, label: "Right arrow")
+            }
+            if let dismissKeyboard {
+                Button(action: dismissKeyboard) {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .font(.body)
+                        .frame(minWidth: 36, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Hide Keyboard")
             }
         }
         .padding(.horizontal, 8)

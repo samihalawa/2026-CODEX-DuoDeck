@@ -639,6 +639,8 @@ final class StreamClient: ObservableObject {
     /// The app is not in the background (UIApplication's notifications): the automatic reconnect dials
     /// a listed row, and a failed browser is made again, only then (issue #69). Main thread.
     private(set) var appInForeground = UIApplication.shared.applicationState != .background
+    /// Keeps the active session alive briefly (~25 s) across quick app switches (R3).
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     #if DEBUG
     /// `-DuoDeckBrowserFail N`: each of the first N network browsers is reported failed with
     /// kDNSServiceErr_DefunctConnection (-65569) half a second after it starts, as iOS reports a
@@ -1107,11 +1109,18 @@ final class StreamClient: ObservableObject {
         // and the browsers, whose connection to mDNSResponder iOS may have made defunct meanwhile, are
         // made again (`cameForward`, issue #69).
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.resetLiveness()
-            self?.cameForward()
+            guard let self else { return }
+            self.endKeepAliveTask()
+            self.resetLiveness()
+            self.cameForward()
+            if self.connected {
+                self.send(.keyframeRequest, payload: Data())
+            }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.appInForeground = false
+            guard let self else { return }
+            self.appInForeground = false
+            self.beginKeepAliveTask()
         }
         // The clipboard's chip looks when DuoDeck becomes active (StreamClient+Clipboard).
         observeClipboardActivation()
@@ -1119,6 +1128,21 @@ final class StreamClient: ObservableObject {
         sound.onRouteMuted = { [weak self] in self?.headphonesOut() }
         // The picture's window going away and coming back (KeyframeRecovery).
         observePictureActivation()
+    }
+
+    // MARK: - Background keep-alive (R3)
+
+    private func beginKeepAliveTask() {
+        guard connected, backgroundTaskID == .invalid else { return }
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "DuoDeckKeepAlive") { [weak self] in
+            self?.endKeepAliveTask()
+        }
+    }
+
+    private func endKeepAliveTask() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
     }
 
     // MARK: - The picture's recovery

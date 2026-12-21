@@ -31,8 +31,16 @@ struct StreamScreen: View {
     /// The Keyboard button drives the picture's input view (first responder) through this.
     @State private var overlay = InputOverlayProxy()
     @State private var menusOpen = false
+    @State private var openMenuCount = 0
     @State private var hardwareKeyboard = HardwareKeyboardMonitor.shared.attached
     @StateObject private var keyboardFrame = KeyboardFrameObserver()
+    /// Remembered picture-vs-trackpad split ratios (R7).
+    @AppStorage(SessionPreferences.splitRatioPortrait) private var splitRatioPortrait: Double = 0.42
+    @AppStorage(SessionPreferences.splitRatioUpright) private var splitRatioUpright: Double = 0.50
+    @State private var splitDragBase: Double? = nil
+    @State private var lastSnapRatio: Double? = nil
+    /// Reconnect grace so quick app switches show a subtle chip instead of blocking the held frame (R3).
+    @State private var reconnectOverlayVisible = false
 
     /// The picture's natural box without the keyboard: the size the Mac fits its window to.
     @State private var panelSize: CGSize = .zero
@@ -95,6 +103,7 @@ struct StreamScreen: View {
             let kb = keyboardOverlap(geo)
             let place = panelPlace(arrangement)
             layout(arrangement, size: size, kb: kb)
+                .animation(.smooth(duration: 0.3), value: arrangement)
                 .sheet(isPresented: Binding(get: { panelOpen && place == .sheet },
                                             set: { if !$0 { closePanels() } })) {
                     panel(arrangement)
@@ -228,17 +237,24 @@ struct StreamScreen: View {
         keyRowOn && !hardwareKeyboard && (kb > 0 || arrangement.keyRowAlways)
     }
 
-    /// iPhone, the Duo closed, iPad portrait: picture (16:10 box, 8 pt inset), bar, deck row,
+    /// iPhone, the Duo closed, iPad portrait: picture, draggable split grabber (R7), bar, deck row,
     /// trackpad, key row.
     private func column(size: CGSize, kb: CGFloat, arrangement: SessionArrangement, arrows: Bool) -> some View {
-        let natural = ((size.width - 16) / 1.6).rounded() + 16
+        let usable = max(200, size.height - kb)
+        let clampedRatio = min(max(splitRatioPortrait, 0.35), 1.0)
+        let isFull = clampedRatio >= 0.96
+        let natural = isFull ? max(160, usable - Self.barHeight) : max(120, (usable * clampedRatio).rounded())
         let keys = keyRowShown(arrangement, kb: kb)
-        let p = plan(height: size.height, picture: natural, kb: kb, keyRow: keys, trackpad: true)
+        let p = plan(height: size.height, picture: natural, kb: kb, keyRow: keys, trackpad: !isFull)
+        let snaps: [Double] = [0.35, 0.50, 0.65, 1.0]
         return VStack(spacing: 0) {
-            stage(natural: CGSize(width: size.width - 16, height: natural - 16))
-                .padding(8)
+            stage(natural: CGSize(width: size.width - (isFull ? 0 : 16), height: max(80, natural - (isFull ? 0 : 16))))
+                .padding(isFull ? 0 : 8)
                 .frame(height: p.picture)
                 .background(Color.black)
+            if kb == 0 {
+                splitGrabber(ratio: $splitRatioPortrait, usable: usable, snaps: snaps, minRatio: 0.35, maxRatio: 1.0)
+            }
             controls(arrangement: arrangement, deckRow: p.deckRow, trackpad: p.trackpad, keyRow: keys, arrows: arrows)
             Color.clear.frame(height: kb)
         }
@@ -276,6 +292,11 @@ struct StreamScreen: View {
                 .overlay(alignment: .topTrailing) {
                     if !barShown && !(followCursorOnKB && kb > 0) { showBarButton }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if (keyboardShown || kb > 0) && !barShown {
+                        floatingHideKeyboardButton
+                    }
+                }
             if deckRow && !(kb > 0 && size.height - kb < 400) {
                 DeckRow(client: client, addCommand: addCommand).padding(.vertical, 3)
             }
@@ -307,11 +328,80 @@ struct StreamScreen: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { barTouch += 1 })
-        .task(id: "\(autoHide)-\(barRevealed)-\(barTouch)-\(panelOpen)-\(keyboardShown)") {
-            guard autoHide, barRevealed, !panelOpen, !keyboardShown else { return }
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { withAnimation { barRevealed = false } }
+        .task(id: "\(autoHide)-\(barRevealed)-\(barTouch)-\(panelOpen)-\(menusOpen)-\(keyboardShown)") {
+            guard autoHide, barRevealed, !panelOpen, !menusOpen, !keyboardShown else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                if Task.isCancelled { return }
+                // Never hide the bar while a SwiftUI Menu, submenu, or scrollable UIMenu list is open (R5).
+                if menusOpen || panelOpen || keyboardShown || Self.hasActiveMenuPresentation() {
+                    continue
+                }
+                withAnimation { barRevealed = false }
+                return
+            }
         }
+    }
+
+    /// Always-reachable dismiss button when the keyboard is up and the top bar is hidden (R4).
+    private var floatingHideKeyboardButton: some View {
+        Button {
+            overlay.setKeyboard(shown: false)
+        } label: {
+            Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+        }
+        .modifier(GlassIconStyle())
+        .padding(.bottom, 10)
+        .padding(.trailing, 10)
+        .accessibilityLabel("Hide Keyboard")
+    }
+
+    /// Draggable divider between picture and trackpad (R7) using global Y coordinates to avoid jitter.
+    private func splitGrabber(ratio: Binding<Double>, usable: CGFloat, snaps: [Double], minRatio: Double, maxRatio: Double) -> some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea(edges: .horizontal)
+            Capsule()
+                .fill(Color.secondary.opacity(0.45))
+                .frame(width: 38, height: 5)
+        }
+        .frame(height: 18)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle().inset(by: -13)) // 44 pt touch target
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { value in
+                    let base = splitDragBase ?? ratio.wrappedValue
+                    if splitDragBase == nil { splitDragBase = base; lastSnapRatio = base }
+                    let raw = base + Double(value.translation.height / max(usable, 1))
+                    let clamped = min(max(raw, minRatio), maxRatio)
+                    if let nearest = snaps.min(by: { abs($0 - clamped) < abs($1 - clamped) }), abs(nearest - clamped) < 0.03 {
+                        ratio.wrappedValue = nearest
+                        if lastSnapRatio != nearest {
+                            lastSnapRatio = nearest
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                    } else {
+                        ratio.wrappedValue = clamped
+                    }
+                }
+                .onEnded { _ in
+                    let current = ratio.wrappedValue
+                    if let nearest = snaps.min(by: { abs($0 - current) < abs($1 - current) }), abs(nearest - current) < 0.05 {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            ratio.wrappedValue = nearest
+                        }
+                        if lastSnapRatio != nearest {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                    }
+                    splitDragBase = nil
+                    lastSnapRatio = nil
+                }
+        )
+        .accessibilityLabel("Resize split")
+        .accessibilityHint("Drag up or down to resize the Mac picture and trackpad")
     }
 
     /// Show Bar: one glass button beside the picture, top trailing, in the margin the picture keeps.
@@ -383,17 +473,24 @@ struct StreamScreen: View {
     /// controls (or the open panel) in the lower half; the gutter on the fold stays empty.
     private func upright(size: CGSize, kb: CGFloat, foldY: CGFloat, arrangement: SessionArrangement) -> some View {
         let gutter = SessionArrangement.foldGutter
-        let upper = max(0, foldY - gutter / 2)
-        let lower = max(0, size.height - foldY - gutter / 2)
+        let usable = max(200, size.height - gutter)
+        let effectiveFold = kb == 0 ? (usable * min(max(splitRatioUpright, 0.35), 0.70)).rounded() : foldY
+        let upper = max(120, effectiveFold - gutter / 2)
+        let lower = max(120, size.height - upper - gutter)
         let keys = keyRowOn && !hardwareKeyboard
-        let lowerKB = max(0, kb - 0)
+        let lowerKB = max(0, min(kb, lower))
         let p = plan(height: lower, picture: 0, kb: lowerKB, keyRow: keys, trackpad: true)
         return VStack(spacing: 0) {
             stage(natural: CGSize(width: size.width - 16, height: upper - 16))
                 .padding(8)
                 .frame(height: upper)
                 .background(Color.black)
-            Color.black.frame(height: gutter).accessibilityHidden(true)
+            if kb == 0 {
+                splitGrabber(ratio: $splitRatioUpright, usable: usable, snaps: [0.35, 0.50, 0.65], minRatio: 0.35, maxRatio: 0.70)
+                    .frame(height: gutter)
+            } else {
+                Color.black.frame(height: gutter).accessibilityHidden(true)
+            }
             Group {
                 if panelOpen {
                     panel(arrangement)
@@ -453,15 +550,19 @@ struct StreamScreen: View {
                        closePanels(restoreKeyboard: false)
                        overlay.toggleKeyboard()
                    },
-                   menusOpened: menusOpened, menusClosed: { menusOpen = false },
+                   menusOpened: menusOpened,
+                   menusClosed: menusClosed,
                    editDecks: { openSettings(path: [.decks]) },
                    openSettings: { openSettings(path: []) },
+                   onTouch: { barTouch += 1 },
                    zoom: zoom, arrangement: arrangement)
             .background(arrangement.barAbovePicture ? Color.clear : Color(.systemGroupedBackground))
     }
 
     private func keyRow(arrows: Bool) -> some View {
-        SessionKeyRow(arrows: arrows, latched: $latched, locked: $locked, send: { client.sendFromKeyRow($0) })
+        SessionKeyRow(arrows: arrows, latched: $latched, locked: $locked,
+                      send: { client.sendFromKeyRow($0) },
+                      dismissKeyboard: keyboardShown ? { overlay.setKeyboard(shown: false) } : nil)
     }
 
     private var trackpadView: some View {
@@ -515,13 +616,26 @@ struct StreamScreen: View {
                          trackpadSensitivity: CGFloat(pointerSpeed),
                          pointerFeed: { let f = client.pointerFeedState; return (f.anchor, f.reseeds) })
             if let state = stageState {
-                StageStateView(state: state, retrying: client.retryingPicture,
-                               cancel: leave, tryAgain: tryAgain, leave: leave,
-                               showApps: { openApps(true) },
-                               showKeyboard: { overlay.setKeyboard(shown: true) },
-                               retryPicture: { client.retryPicture() })
-                    .transition(.opacity)
+                if case .reconnecting = state, client.hasVideoPicture, !reconnectOverlayVisible {
+                    reconnectingChip
+                        .transition(.opacity)
+                } else {
+                    StageStateView(state: state, retrying: client.retryingPicture,
+                                   cancel: leave, tryAgain: tryAgain, leave: leave,
+                                   showApps: { openApps(true) },
+                                   showKeyboard: { overlay.setKeyboard(shown: true) },
+                                   retryPicture: { client.retryPicture() })
+                        .transition(.opacity)
+                }
             }
+        }
+        .task(id: stageState == .reconnecting && client.hasVideoPicture) {
+            guard stageState == .reconnecting, client.hasVideoPicture else {
+                reconnectOverlayVisible = false
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if !Task.isCancelled { reconnectOverlayVisible = true }
         }
         .background(Color.black)
         .overlay(alignment: .top) { PrecisionZoomBadge(zoom: zoom) }
@@ -644,10 +758,52 @@ struct StreamScreen: View {
         }
     }
 
-    /// The Menus pull-down opened: the panels go, one thing open at a time.
+    private var reconnectingChip: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small).tint(.white)
+            Text("Reconnecting…").font(.footnote.weight(.medium)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 58)
+        .allowsHitTesting(false)
+    }
+
+    /// The Menus pull-down opened: reference-counted so submenu transitions never clear `menusOpen` (R5).
     private func menusOpened() {
         closePanels(restoreKeyboard: false)
+        openMenuCount += 1
         menusOpen = true
+        barTouch += 1
+    }
+
+    private func menusClosed() {
+        openMenuCount = max(0, openMenuCount - 1)
+        menusOpen = openMenuCount > 0 || Self.hasActiveMenuPresentation()
+        barTouch += 1
+    }
+
+    /// Detects any live UIKit / SwiftUI context menu, submenu, or scrollable UIMenu list in active windows (R5).
+    static func hasActiveMenuPresentation() -> Bool {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        func containsMenu(_ view: UIView) -> Bool {
+            let name = NSStringFromClass(type(of: view))
+            if name.contains("ContextMenu") && !name.contains("Highlight") && !view.isHidden && view.alpha > 0.01 {
+                return true
+            }
+            for sub in view.subviews {
+                if containsMenu(sub) { return true }
+            }
+            return false
+        }
+        return windows.contains { window in
+            containsMenu(window)
+        }
     }
 
     /// What is open over the stream that takes the keyboard for itself (HardwareKeyboardPolicy).
@@ -761,12 +917,14 @@ struct StreamScreen: View {
 
     // MARK: Keyboard
 
-    /// How far the keyboard reaches into this screen, from its frame on the screen.
+    /// How far the keyboard reaches into this screen, converted from screen space into the key
+    /// window's coordinate space and intersected with window bounds (fixes stale Duo frames, R4).
     private func keyboardOverlap(_ geo: GeometryProxy) -> CGFloat {
-        let frame = keyboardFrame.frameInScreen
+        let frame = keyboardFrame.frameInWindow
         guard frame.height >= 80 else { return 0 }
         let mine = geo.frame(in: .global)
-        return max(0, min(mine.maxY, mine.maxY - frame.minY))
+        let overlap = mine.intersection(frame)
+        return overlap.isNull ? 0 : max(0, overlap.height)
     }
 
     // MARK: The link's line and the clipboard chip
@@ -1051,7 +1209,7 @@ struct LinkLineView: View {
 /// Publishes the system software keyboard's end frame in screen coordinates and animation duration
 /// so the stream pane can lift cleanly above it whenever an input field would be covered.
 final class KeyboardFrameObserver: ObservableObject {
-    @Published private(set) var frameInScreen: CGRect = .zero
+    @Published private(set) var frameInWindow: CGRect = .zero
     @Published private(set) var duration: Double = 0.25
     private var tokens: [NSObjectProtocol] = []
 
@@ -1059,13 +1217,22 @@ final class KeyboardFrameObserver: ObservableObject {
         let center = NotificationCenter.default
         let handler: (Notification) -> Void = { [weak self] note in
             guard let self else { return }
-            let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+            let endScreen = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
             let dur = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
             let isHide = note.name == UIResponder.keyboardWillHideNotification
-            let nextFrame = isHide ? .zero : end
             DispatchQueue.main.async {
                 self.duration = dur
-                if self.frameInScreen != nextFrame { self.frameInScreen = nextFrame }
+                let nextFrame: CGRect
+                if isHide || endScreen.isEmpty {
+                    nextFrame = .zero
+                } else if let window = Self.activeWindow() {
+                    let converted = window.convert(endScreen, from: window.screen.coordinateSpace)
+                    let clipped = converted.intersection(window.bounds)
+                    nextFrame = (clipped.isNull || clipped.height < 80) ? .zero : clipped
+                } else {
+                    nextFrame = endScreen.height < 80 ? .zero : endScreen
+                }
+                if self.frameInWindow != nextFrame { self.frameInWindow = nextFrame }
             }
         }
         for name in [UIResponder.keyboardWillChangeFrameNotification,
@@ -1073,6 +1240,17 @@ final class KeyboardFrameObserver: ObservableObject {
                      UIResponder.keyboardWillHideNotification] {
             tokens.append(center.addObserver(forName: name, object: nil, queue: nil, using: handler))
         }
+    }
+
+    private static func activeWindow() -> UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }?
+            .windows.first { $0.isKeyWindow }
+            ?? UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .first { $0.isKeyWindow }
     }
 
     deinit {
