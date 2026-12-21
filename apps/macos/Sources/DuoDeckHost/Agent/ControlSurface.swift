@@ -251,7 +251,23 @@ package final class ControlSurface: @unchecked Sendable {
         }
     }
 
-    /// Posts Unicode keyboard events — works in standard text fields AND macOS secure password fields.
+    /// Checks only focus metadata. It never reads the current field value.
+    package func matchesInputTarget(bundleID: String, secureField: Bool) -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID else { return false }
+        guard secureField else { return true }
+
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.2)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        let element = focused as! AXUIElement
+        var subrole: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success
+            && (subrole as? String) == kAXSecureTextFieldSubrole
+    }
+
+    /// Posts Unicode keyboard events for applications that accept synthetic text.
     package func typeText(_ text: String) async throws {
         try checkAllowed()
         let utf16 = Array(text.utf16)
@@ -275,27 +291,8 @@ package final class ControlSurface: @unchecked Sendable {
 
     package func pressKeys(_ chord: String) async throws {
         try checkAllowed()
-        let parts = chord
-            .lowercased()
-            .split(whereSeparator: { $0 == "+" || $0 == " " || $0 == "-" })
-            .map(String.init)
-            .filter { !$0.isEmpty }
-        guard !parts.isEmpty else { throw SurfaceError.invalidKeys(chord) }
-
-        var flags: CGEventFlags = []
-        var keyName: String?
-        for part in parts {
-            switch part {
-            case "cmd", "command", "super", "meta": flags.insert(.maskCommand)
-            case "shift": flags.insert(.maskShift)
-            case "alt", "opt", "option": flags.insert(.maskAlternate)
-            case "ctrl", "control": flags.insert(.maskControl)
-            case "fn": flags.insert(.maskSecondaryFn)
-            default: keyName = part
-            }
-        }
-        guard let name = keyName, let keyCode = Self.virtualKeyCode(for: name) else {
-            throw SurfaceError.invalidKeys(chord)
+        guard let (keyCode, flags) = Self.parseKeyChord(chord) else {
+            throw SurfaceError.invalidKeys("Unrecognized key or modifier")
         }
         if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
             down.flags = flags
@@ -306,6 +303,32 @@ package final class ControlSurface: @unchecked Sendable {
             up.flags = flags
             up.post(tap: .cghidEventTap)
         }
+    }
+
+    package static func parseKeyChord(_ chord: String) -> (CGKeyCode, CGEventFlags)? {
+        let parts = chord
+            .lowercased()
+            .split(whereSeparator: { $0 == "+" || $0 == " " || $0 == "-" })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+
+        var flags: CGEventFlags = []
+        var keyName: String?
+        for part in parts {
+            switch part {
+            case "cmd", "command", "super", "meta": flags.insert(.maskCommand)
+            case "shift": flags.insert(.maskShift)
+            case "alt", "opt", "option": flags.insert(.maskAlternate)
+            case "ctrl", "control": flags.insert(.maskControl)
+            case "fn": flags.insert(.maskSecondaryFn)
+            default:
+                guard keyName == nil else { return nil }
+                keyName = part
+            }
+        }
+        guard let name = keyName, let keyCode = Self.virtualKeyCode(for: name) else { return nil }
+        return (keyCode, flags)
     }
 
     private static func encodeJPEG(_ image: CGImage, quality: CGFloat) -> Data? {

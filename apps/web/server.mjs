@@ -8,7 +8,7 @@ import { WebSocketServer } from "ws";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "public");
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || "0.0.0.0";
-const version = process.env.DUODECK_VERSION || "1.5.1";
+const version = process.env.DUODECK_VERSION || "1.5.2";
 const commit = process.env.SOURCE_COMMIT || process.env.GIT_COMMIT_SHA || "unpublished";
 const assetVersion = encodeURIComponent(commit === "unpublished" ? version : commit);
 const mime = Object.freeze({

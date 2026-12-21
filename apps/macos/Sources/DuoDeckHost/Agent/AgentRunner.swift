@@ -123,7 +123,7 @@ package final class AgentRunner: @unchecked Sendable {
         - {"thought":"...","action":"wait","seconds":1}
         - {"thought":"...","action":"done","answer":"short summary of what was achieved"}
         - {"thought":"...","action":"fail","answer":"why it could not be done"}
-        Never echo passwords in thoughts or answers. Prefer crisp direct actions.
+        Never echo passwords in thoughts or answers. Use the current screenshot to confirm the requested outcome. Wait only when the screen shows an ongoing transition.
         """
 
         var lastShot: ControlSurface.Screenshot?
@@ -238,9 +238,8 @@ package final class AgentRunner: @unchecked Sendable {
                     history.append("Step \(step): wait \(secs) s")
                 case "done":
                     let answer = (action["answer"] as? String) ?? (thought.isEmpty ? "Done." : thought)
-                    let finalShot = try? await surface.screenshot()
                     onEvent(AgentStepEvent(runID: runID, kind: "done", text: answer))
-                    return (answer, history, finalShot ?? shot, true)
+                    return (answer, history, shot, true)
                 case "fail":
                     let answer = (action["answer"] as? String) ?? "Could not complete the task."
                     onEvent(AgentStepEvent(runID: runID, kind: "error", text: answer))

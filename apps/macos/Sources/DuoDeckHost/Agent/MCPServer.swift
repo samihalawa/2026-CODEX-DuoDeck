@@ -1,11 +1,16 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// JSON-RPC 2.0 MCP server (protocol 2025-06-18; also accepts 2025-03-26 and 2025-11-25).
-/// Exposes 14 Mac GUI control tools routed through ControlSurface & AgentRunner.
+/// Exposes Mac GUI control tools routed through ControlSurface & AgentRunner.
 package final class MCPServer: @unchecked Sendable {
     package static let supportedVersions = ["2025-06-18", "2025-11-25", "2025-03-26"]
 
+    private static let batchActions: Set<String> = [
+        "click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait",
+    ]
+    private let inputBusy = OSAllocatedUnfairLock(initialState: false)
     private let surface: ControlSurface
     private let runner: AgentRunner
     private let getSelection: @Sendable () -> AgentModelSelection
@@ -43,8 +48,8 @@ package final class MCPServer: @unchecked Sendable {
             return Self.encodeResult(id: id, result: [
                 "protocolVersion": version,
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "duodeck-host", "version": "1.5.1"],
-                "instructions": "DuoDeck Host controls the paired macOS computer. Start with screen_info and screenshot to inspect display dimensions, frontmost app, and lock state before clicking or typing. Coordinates match screenshot pixel dimensions. Press Esc twice physically on the Mac to stop agent activity. Use ask/locate to read the screen safely, and prefer direct screenshot -> click/type/press_keys -> verify steps over blind actions.",
+                "serverInfo": ["name": "duodeck-host", "version": "1.5.2"],
+                "instructions": "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.",
             ])
         case "notifications/initialized", "notifications/cancelled":
             return Data() // Notification: no body expected
@@ -55,22 +60,39 @@ package final class MCPServer: @unchecked Sendable {
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
+            let controlsDesktop = Self.batchActions.contains(name) || ["act", "perform_steps", "screenshot", "ask", "locate"].contains(name)
+            guard controlsDesktop else { return await callTool(id: id, name: name, args: args) }
+            let acquired = inputBusy.withLock { busy in
+                guard !busy else { return false }
+                busy = true
+                return true
+            }
+            guard acquired else {
+                return Self.encodeResult(id: id, result: ["isError": true, "content": [
+                    ["type": "text", "text": "Another desktop operation is in progress. This request did not run."],
+                ]])
+            }
+            defer { inputBusy.withLock { $0 = false } }
             return await callTool(id: id, name: name, args: args)
         default:
             return Self.encodeError(id: id, code: -32601, message: "Method not found: \(method)")
         }
     }
 
-    private func callTool(id: Any, name: String, args: [String: Any]) async -> Data {
+    private func callTool(id: Any, name: String, args: [String: Any], log: Bool = true) async -> Data {
         let start = CFAbsoluteTimeGetCurrent()
         func finish(content: [[String: Any]], isError: Bool, summary: String) -> Data {
             let ms = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
-            onLog("mcp", name, "\(summary) (\(ms) ms)", !isError)
+            if log { onLog("mcp", name, "\(summary) (\(ms) ms)", !isError) }
             return Self.encodeResult(id: id, result: ["content": content, "isError": isError])
         }
 
         do {
             switch name {
+            case "perform_steps":
+                let result = await performSteps(args)
+                return finish(content: result.content, isError: result.failed, summary: result.summary)
+
             case "screenshot":
                 let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
                 let shot = try await surface.screenshot(displayID: displayID)
@@ -130,7 +152,7 @@ package final class MCPServer: @unchecked Sendable {
                 let keys = (args["keys"] as? String) ?? ""
                 try await surface.pressKeys(keys)
                 return finish(content: [["type": "text", "text": "Pressed \(keys)."]],
-                              isError: false, summary: keys)
+                              isError: false, summary: "key chord")
 
             case "wait":
                 let secs = min(max((args["seconds"] as? NSNumber)?.doubleValue ?? 1.0, 0.05), 30.0)
@@ -154,7 +176,7 @@ package final class MCPServer: @unchecked Sendable {
                 if let shot = result.finalScreenshot {
                     content.append(["type": "image", "mimeType": "image/jpeg", "data": shot.base64])
                 }
-                return finish(content: content, isError: !result.succeeded, summary: instruction.prefix(40).description)
+                return finish(content: content, isError: !result.succeeded, summary: "visual workflow")
 
             case "ask":
                 let question = (args["question"] as? String) ?? ""
@@ -177,6 +199,101 @@ package final class MCPServer: @unchecked Sendable {
         }
     }
 
+    private func performSteps(_ args: [String: Any]) async -> (content: [[String: Any]], failed: Bool, summary: String) {
+        func failure(_ message: String) -> (content: [[String: Any]], failed: Bool, summary: String) {
+            ([["type": "text", "text": message]], true, message)
+        }
+
+        guard let steps = args["steps"] as? [[String: Any]], (1...32).contains(steps.count) else {
+            return failure("Provide 1 to 32 steps.")
+        }
+        let target = args["frontmost_bundle_id"] as? String
+        let requireSecureField = args["require_secure_field"] as? Bool ?? false
+        guard !requireSecureField || (target?.isEmpty == false) else {
+            return failure("A secure-field batch requires frontmost_bundle_id.")
+        }
+        var actions: [(String, [String: Any])] = []
+        var totalWait = 0.0
+        for (index, step) in steps.enumerated() {
+            guard let name = step["action"] as? String, Self.batchActions.contains(name),
+                  Self.validBatchArguments(step, for: name) else {
+                return failure("Step \(index + 1) is invalid. No actions ran.")
+            }
+            if name == "wait" { totalWait += Self.num(step, "seconds") }
+            actions.append((name, step))
+        }
+        guard totalWait <= 5 else { return failure("Total wait may not exceed 5 seconds. No actions ran.") }
+
+        var completed = 0
+        var reason: String?
+        for (name, step) in actions {
+            if Task.isCancelled {
+                reason = "Cancelled."
+                break
+            }
+            if let target, !surface.matchesInputTarget(bundleID: target, secureField: requireSecureField) {
+                reason = "The expected app or secure password field lost focus."
+                break
+            }
+            let response = await callTool(id: NSNull(), name: name, args: step, log: false)
+            guard let envelope = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+                  let result = envelope["result"] as? [String: Any], result["isError"] as? Bool == false else {
+                reason = "The \(name) action failed."
+                break
+            }
+            completed += 1
+        }
+
+        let summary = "Completed \(completed) of \(actions.count) steps."
+        var content: [[String: Any]] = [["type": "text", "text": [summary, reason].compactMap { $0 }.joined(separator: " ")]]
+        if args["screenshot"] as? Bool ?? true {
+            let delay = Self.num(args, "settle_seconds")
+            if (0.05...2).contains(delay) { try? await Task.sleep(for: .milliseconds(Int(delay * 1000))) }
+            let response = await callTool(id: NSNull(), name: "screenshot", args: args, log: false)
+            if let envelope = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+               let result = envelope["result"] as? [String: Any],
+               let output = result["content"] as? [[String: Any]] {
+                content.append(contentsOf: output)
+                if result["isError"] as? Bool != false { reason = "Screenshot failed." }
+            } else {
+                reason = "Screenshot failed."
+                content.append(["type": "text", "text": "Screenshot failed."])
+            }
+        }
+        return (content, reason != nil, summary)
+    }
+
+    private static func validBatchArguments(_ step: [String: Any], for name: String) -> Bool {
+        func number(_ key: String, in range: ClosedRange<Double>) -> Bool {
+            guard let value = step[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return false }
+            return range.contains(value.doubleValue)
+        }
+        let coordinate = 0.0...16_384.0
+        let point = number("x", in: coordinate) && number("y", in: coordinate)
+        switch name {
+        case "click":
+            return point && (step["button"] == nil || ["left", "right"].contains(step["button"] as? String ?? ""))
+                && (step["count"] == nil || [1, 2, 3].contains(step["count"] as? Int ?? 0))
+        case "double_click", "right_click", "move":
+            return point
+        case "drag":
+            return number("from_x", in: coordinate) && number("from_y", in: coordinate)
+                && number("to_x", in: coordinate) && number("to_y", in: coordinate)
+        case "scroll":
+            return (point || (step["x"] == nil && step["y"] == nil))
+                && number("dy", in: -10_000...10_000)
+                && (step["dx"] == nil || number("dx", in: -10_000...10_000))
+        case "type_text":
+            return (1...2_048).contains((step["text"] as? String)?.utf16.count ?? 0)
+        case "press_keys":
+            return (step["keys"] as? String).flatMap { ControlSurface.parseKeyChord($0) } != nil
+        case "wait":
+            return number("seconds", in: 0.05...2)
+        default:
+            return false
+        }
+    }
+
     private static func num(_ args: [String: Any], _ key: String) -> Double {
         (args[key] as? NSNumber)?.doubleValue ?? 0
     }
@@ -192,6 +309,24 @@ package final class MCPServer: @unchecked Sendable {
     }
 
     package static let toolDefinitions: [[String: Any]] = [
+        tool("perform_steps", "Run ordered GUI actions in one request. Use only for steps that can be chosen from the current view. Stops on failure. Returns a fresh screenshot by default.", [
+            "steps": ["type": "array", "minItems": 1, "maxItems": 32, "items": [
+                "type": "object", "required": ["action"], "properties": [
+                    "action": ["type": "string", "enum": batchActions.sorted()],
+                    "x": ["type": "number"], "y": ["type": "number"],
+                    "from_x": ["type": "number"], "from_y": ["type": "number"],
+                    "to_x": ["type": "number"], "to_y": ["type": "number"],
+                    "dx": ["type": "number"], "dy": ["type": "number"],
+                    "button": ["type": "string", "enum": ["left", "right"]], "count": ["type": "integer"],
+                    "text": ["type": "string"], "keys": ["type": "string"], "seconds": ["type": "number"],
+                ] as [String: Any],
+            ] as [String: Any]] as [String: Any],
+            "frontmost_bundle_id": ["type": "string", "description": "Abort before any step if this app is not in the foreground."],
+            "require_secure_field": ["type": "boolean", "description": "Require a focused secure text field before each step. Requires frontmost_bundle_id."],
+            "screenshot": ["type": "boolean", "default": true],
+            "display_id": ["type": "integer"],
+            "settle_seconds": ["type": "number", "minimum": 0.05, "maximum": 2],
+        ], required: ["steps"], title: "Run Ordered Mac UI Steps", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("screenshot", "Capture the Mac screen as JPEG and return its pixel dimensions.", [
             "display_id": ["type": "integer", "description": "Optional display ID from screen_info."],
         ], required: [], title: "Capture Mac Screenshot", readOnly: true, destructive: false, idempotent: true, openWorld: false),
@@ -225,7 +360,7 @@ package final class MCPServer: @unchecked Sendable {
             "dx": ["type": "number", "description": "Horizontal scroll delta."],
             "dy": ["type": "number", "description": "Vertical scroll delta (negative scrolls down)."],
         ], required: ["dy"], title: "Scroll Screen", readOnly: false, destructive: false, idempotent: false, openWorld: false),
-        tool("type_text", "Type Unicode text into the focused field or macOS password prompt.", [
+        tool("type_text", "Type Unicode text into the focused field. For secure fields that reject Unicode events, use physical key chords in perform_steps.", [
             "text": ["type": "string", "description": "Unicode text to type."],
         ], required: ["text"], title: "Type Text", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("press_keys", "Press a key chord such as 'cmd+space', 'enter', 'cmd+shift+4', or 'esc'.", [

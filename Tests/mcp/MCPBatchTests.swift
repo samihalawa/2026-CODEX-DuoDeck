@@ -1,0 +1,65 @@
+import DuoDeckHostCore
+import Foundation
+import XCTest
+
+final class MCPBatchTests: XCTestCase {
+    private func makeServer() -> MCPServer {
+        let surface = ControlSurface()
+        return MCPServer(surface: surface, runner: AgentRunner(surface: surface),
+                         getSelection: { AgentModelSelection() }, onLog: { _, _, _, _ in },
+                         onAgentEvent: { _ in })
+    }
+
+    private func batch(_ server: MCPServer, _ params: [String: Any]) async throws -> (Bool, String) {
+        let request: [String: Any] = [
+            "id": 1,
+            "method": "tools/call",
+            "params": ["name": "perform_steps", "arguments": params],
+        ]
+        let response = await server.handleJSON(body: try JSONSerialization.data(withJSONObject: request))
+        let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: response) as? [String: Any])
+        let result = try XCTUnwrap(envelope["result"] as? [String: Any])
+        let content = try XCTUnwrap(result["content"] as? [[String: Any]])
+        return (try XCTUnwrap(result["isError"] as? Bool), try XCTUnwrap(content.first?["text"] as? String))
+    }
+
+    func testCompletesKnownSequence() async throws {
+        let (error, message) = try await batch(makeServer(), [
+            "steps": [["action": "wait", "seconds": 0.05], ["action": "wait", "seconds": 0.05]],
+            "screenshot": false,
+        ])
+        XCTAssertFalse(error)
+        XCTAssertEqual(message, "Completed 2 of 2 steps.")
+    }
+
+    func testRejectsInvalidLaterStepBeforeExecutingEarlierStep() async throws {
+        let (error, message) = try await batch(makeServer(), [
+            "steps": [["action": "wait", "seconds": 0.05], ["action": "press_keys", "keys": "enter+esc"]],
+            "screenshot": false,
+        ])
+        XCTAssertTrue(error)
+        XCTAssertEqual(message, "Step 2 is invalid. No actions ran.")
+    }
+
+    func testWrongAppStopsBeforeTypingAndDoesNotEchoInput() async throws {
+        let (error, message) = try await batch(makeServer(), [
+            "frontmost_bundle_id": "com.example.duodeck-test-nonexistent",
+            "require_secure_field": true,
+            "steps": [["action": "type_text", "text": "sample-private-text"]],
+            "screenshot": false,
+        ])
+        XCTAssertTrue(error)
+        XCTAssertTrue(message.hasPrefix("Completed 0 of 1 steps."))
+        XCTAssertFalse(message.contains("sample-private-text"))
+    }
+
+    func testSecureFieldRequiresSpecificApp() async throws {
+        let (error, message) = try await batch(makeServer(), [
+            "require_secure_field": true,
+            "steps": [["action": "wait", "seconds": 0.05]],
+            "screenshot": false,
+        ])
+        XCTAssertTrue(error)
+        XCTAssertEqual(message, "A secure-field batch requires frontmost_bundle_id.")
+    }
+}

@@ -14,6 +14,7 @@ let package = Package(
         // No product for DuoDeckHostCore: the iOS project links this package and must never see it.
     ],
     targets: [
+        .testTarget(name: "DuoDeckMCPTests", dependencies: ["DuoDeckHostCore"], path: "Tests/mcp"),
         .target(name: "StreamProtocol", path: "packages/stream-protocol/Sources/StreamProtocol"),
         // The Mac host itself (capture, encode, network, input, virtual display), shared by the CLI
         // and the menu bar app; they reach it through `package` access. The folder keeps its old
