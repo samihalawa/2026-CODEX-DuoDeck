@@ -4,10 +4,10 @@ import DuoDeckHostCore
 
 /// The main window's tabs, in the toolbar's order, and the older routes that open a section of one.
 enum SettingsTab: String, CaseIterable {
-    case general, devices, streaming, network, advanced, virtualDisplay, permissions, remoteAccess
+    case general, devices, streaming, network, assistant, advanced, virtualDisplay, permissions, remoteAccess
 
     /// The saved raw routes stay stable; an older route opens the tab that now holds its section.
-    static let navigationTabs: [Self] = [.general, .devices, .streaming, .network, .advanced]
+    static let navigationTabs: [Self] = [.general, .devices, .streaming, .network, .assistant, .advanced]
 
     var navigationGroup: Self {
         switch self {
@@ -24,6 +24,7 @@ enum SettingsTab: String, CaseIterable {
         case .devices: "Devices"
         case .streaming: "Streaming"
         case .network: "Network"
+        case .assistant: "Assistant"
         case .advanced: "Advanced"
         case .virtualDisplay: "Display"
         case .permissions: "Permissions"
@@ -37,6 +38,7 @@ enum SettingsTab: String, CaseIterable {
         case .devices: "ipad.and.iphone"
         case .streaming: "play.rectangle"
         case .network: "network"
+        case .assistant: "text.bubble"
         case .advanced: "slider.horizontal.3"
         case .virtualDisplay: "display"
         case .permissions: "lock.shield"

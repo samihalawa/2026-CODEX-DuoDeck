@@ -1557,7 +1557,7 @@ package final class StreamCoordinator {
     }
 
     /// Physical display IDs carrying a `loginwindow` shielding window at lock level.
-    static func loginWindowDisplayIDs() -> [CGDirectDisplayID] {
+    nonisolated static func loginWindowDisplayIDs() -> [CGDirectDisplayID] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return []
         }

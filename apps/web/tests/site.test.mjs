@@ -32,10 +32,77 @@ test("health supplies actual product identity and no secrets",async()=>{
   assert.equal(response.status,200);
   const body=await response.json();
   assert.equal(body.status,"ok");assert.equal(body.product,"DuoDeck");
-  assert.equal(body.version,"1.1.0");assert.equal(body.commit,"web-cache-test");
+  assert.equal(body.version,"1.5.0");assert.equal(body.commit,"web-cache-test");
   assert.equal(body.sourceCommit,"web-cache-test");
   assert.equal("token" in body,false);
   assert.equal(response.headers.get("cache-control"),"no-store");
+});
+
+test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trips over WebSocket",async()=>{
+  const crypto = await import("node:crypto");
+  const { WebSocket } = await import("ws");
+  const token = "test_token_1234567890_abcdef1234567890";
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+  // GET -> 405, DELETE -> 200
+  const getRes = await fetch(origin + "/mcp/" + token);
+  assert.equal(getRes.status, 405);
+  const delRes = await fetch(origin + "/mcp/" + token, { method: "DELETE" });
+  assert.equal(delRes.status, 200);
+
+  // Offline Mac -> JSON-RPC -32001
+  const offRes = await fetch(origin + "/mcp/" + token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  assert.equal(offRes.status, 200);
+  const offBody = await offRes.json();
+  assert.equal(offBody.error?.code, -32001);
+
+  // Connect fake host socket
+  const wsURL = origin.replace("http://", "ws://") + "/relay/host";
+  const ws = new WebSocket(wsURL);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  ws.send(JSON.stringify({ type: "hello", hostId: "test-mac", tokenHash, version: "1.5.0" }));
+  await new Promise((r) => setTimeout(r, 80));
+
+  ws.on("message", (raw) => {
+    const msg = JSON.parse(raw.toString("utf8"));
+    if (msg.type === "rpc") {
+      assert.equal(msg.token, token);
+      ws.send(JSON.stringify({
+        type: "rpc-result",
+        id: msg.id,
+        body: { jsonrpc: "2.0", id: msg.body.id, result: { tools: [{ name: "screenshot" }] } },
+      }));
+    }
+  });
+
+  // Path-token call
+  const liveRes = await fetch(origin + "/mcp/" + token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+  });
+  assert.equal(liveRes.status, 200);
+  const liveBody = await liveRes.json();
+  assert.deepEqual(liveBody.result?.tools, [{ name: "screenshot" }]);
+
+  // Bearer token call
+  const bearerRes = await fetch(origin + "/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
+  });
+  assert.equal(bearerRes.status, 200);
+  const bearerBody = await bearerRes.json();
+  assert.equal(bearerBody.id, 3);
+
+  ws.close();
 });
 test("homepage has distinct brand and real claims",async()=>{
   const r=await fetch(origin+"/");

@@ -1,0 +1,399 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import ImageIO
+import os
+import ScreenCaptureKit
+import UniformTypeIdentifiers
+
+/// Captures the Mac screen and injects mouse/keyboard events for MCP and the Assistant agent.
+/// Respects LockPolicy: allowed when unlocked, and at `.screenLocked` only when `allowAtLockScreen`
+/// is enabled; never allowed when `.offConsole`.
+package final class ControlSurface: @unchecked Sendable {
+    package struct Screenshot: Sendable {
+        package let jpegData: Data
+        package let base64: String
+        package let width: Int
+        package let height: Int
+        package let displayID: CGDirectDisplayID
+        package let displayBounds: CGRect
+    }
+
+    package struct ScreenGeometry: Sendable {
+        package let width: Int
+        package let height: Int
+        package let displayID: CGDirectDisplayID
+        package let displayBounds: CGRect
+
+        package func globalPoint(x: Double, y: Double) -> CGPoint {
+            let clampedX = min(max(x, 0), Double(max(width, 1)))
+            let clampedY = min(max(y, 0), Double(max(height, 1)))
+            let nx = clampedX / Double(max(width, 1))
+            let ny = clampedY / Double(max(height, 1))
+            return CGPoint(
+                x: displayBounds.origin.x + nx * displayBounds.width,
+                y: displayBounds.origin.y + ny * displayBounds.height
+            )
+        }
+    }
+
+    package enum SurfaceError: LocalizedError {
+        case locked(String)
+        case noDisplay
+        case captureFailed(String)
+        case invalidKeys(String)
+
+        package var errorDescription: String? {
+            switch self {
+            case .locked(let msg): return msg
+            case .noDisplay: return "No online display is available to capture."
+            case .captureFailed(let msg): return "Screen capture failed: \(msg)"
+            case .invalidKeys(let msg): return "Invalid key chord: \(msg)"
+            }
+        }
+    }
+
+    package static let maxSide: CGFloat = 1568
+    package static let jpegQuality: CGFloat = 0.75
+
+    private let geometryLock = OSAllocatedUnfairLock<ScreenGeometry?>(initialState: nil)
+    package var allowAtLockScreen: () -> Bool = { true }
+
+    package init() {}
+
+    package func currentGeometry() -> ScreenGeometry? {
+        geometryLock.withLock { $0 }
+    }
+
+    package func checkAllowed() throws {
+        let reading = SessionLock.shared.gate.reading
+        switch reading {
+        case .unlocked:
+            return
+        case .screenLocked:
+            guard allowAtLockScreen() else {
+                throw SurfaceError.locked("Mac screen is locked and 'Allow at lock screen' is off in DuoDeck Host.")
+            }
+            return
+        case .offConsole:
+            throw SurfaceError.locked("Another user or the login window owns the console.")
+        }
+    }
+
+    package func screenshot(displayID requestedID: CGDirectDisplayID? = nil) async throws -> Screenshot {
+        try checkAllowed()
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard !content.displays.isEmpty else { throw SurfaceError.noDisplay }
+
+        let chosen: SCDisplay
+        let reading = SessionLock.shared.gate.reading
+        if let requestedID, let match = content.displays.first(where: { $0.displayID == requestedID }) {
+            chosen = match
+        } else if reading == .screenLocked {
+            let infos = content.displays.map {
+                LockPolicy.LockDisplayInfo(id: $0.displayID, vendorID: CGDisplayVendorNumber($0.displayID),
+                                           isMain: $0.displayID == CGMainDisplayID())
+            }
+            if let id = LockPolicy.lockDisplayID(displays: infos,
+                                                 loginWindowDisplayIDs: StreamCoordinator.loginWindowDisplayIDs(),
+                                                 mainDisplayID: CGMainDisplayID()),
+               let match = content.displays.first(where: { $0.displayID == id }) {
+                chosen = match
+            } else {
+                chosen = content.displays[0]
+            }
+        } else {
+            chosen = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays[0]
+        }
+
+        let bounds = CGDisplayBounds(chosen.displayID)
+        let filter = SCContentFilter(display: chosen, excludingWindows: [])
+        let config = SCStreamConfiguration()
+        let rawW = max(2, CGFloat(chosen.width))
+        let rawH = max(2, CGFloat(chosen.height))
+        let scale = min(1.0, Self.maxSide / max(rawW, rawH))
+        config.width = max(2, Int((rawW * scale).rounded()))
+        config.height = max(2, Int((rawH * scale).rounded()))
+        config.showsCursor = true
+        config.capturesAudio = false
+
+        let cgImage: CGImage
+        do {
+            cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        } catch {
+            throw SurfaceError.captureFailed(error.localizedDescription)
+        }
+
+        guard let jpeg = Self.encodeJPEG(cgImage, quality: Self.jpegQuality) else {
+            throw SurfaceError.captureFailed("Could not encode JPEG frame.")
+        }
+
+        let geo = ScreenGeometry(width: cgImage.width, height: cgImage.height, displayID: chosen.displayID, displayBounds: bounds)
+        geometryLock.withLock { $0 = geo }
+
+        return Screenshot(
+            jpegData: jpeg,
+            base64: jpeg.base64EncodedString(),
+            width: cgImage.width,
+            height: cgImage.height,
+            displayID: chosen.displayID,
+            displayBounds: bounds
+        )
+    }
+
+    package func ensureGeometry() async throws -> ScreenGeometry {
+        if let g = currentGeometry() { return g }
+        let shot = try await screenshot()
+        return ScreenGeometry(width: shot.width, height: shot.height, displayID: shot.displayID, displayBounds: shot.displayBounds)
+    }
+
+    package func screenInfo() -> [String: Any] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetOnlineDisplayList(16, &ids, &count)
+        let displays: [[String: Any]] = ids.prefix(Int(count)).map { id in
+            let b = CGDisplayBounds(id)
+            return [
+                "id": Int(id),
+                "main": id == CGMainDisplayID(),
+                "virtual": LockPolicy.virtualVendorIDs.contains(CGDisplayVendorNumber(id)),
+                "width": Int(b.width),
+                "height": Int(b.height),
+                "x": Int(b.origin.x),
+                "y": Int(b.origin.y),
+            ]
+        }
+        let reading = SessionLock.shared.gate.reading
+        let lockState = reading == .unlocked ? "unlocked" : (reading == .screenLocked ? "locked" : "off_console")
+        let front = NSWorkspace.shared.frontmostApplication
+        var info: [String: Any] = [
+            "displays": displays,
+            "lock_state": lockState,
+            "allow_at_lock_screen": allowAtLockScreen(),
+            "frontmost_app": front?.localizedName ?? "",
+            "frontmost_bundle_id": front?.bundleIdentifier ?? "",
+            "accessibility_trusted": AXIsProcessTrusted(),
+        ]
+        if let g = currentGeometry() {
+            info["screenshot_width"] = g.width
+            info["screenshot_height"] = g.height
+            info["active_display_id"] = Int(g.displayID)
+        }
+        return info
+    }
+
+    // MARK: - Pointer & Keyboard
+
+    package func move(x: Double, y: Double) async throws {
+        try checkAllowed()
+        let g = try await ensureGeometry()
+        let pt = g.globalPoint(x: x, y: y)
+        CGWarpMouseCursorPosition(pt)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    package func click(x: Double, y: Double, button: String = "left", count: Int = 1) async throws {
+        try checkAllowed()
+        let g = try await ensureGeometry()
+        let pt = g.globalPoint(x: x, y: y)
+        let isRight = button.lowercased() == "right"
+        let downType: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
+        let upType: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
+        let cgButton: CGMouseButton = isRight ? .right : .left
+
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: .milliseconds(20))
+        for clickIndex in 1...max(1, min(count, 3)) {
+            if let down = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: pt, mouseButton: cgButton) {
+                down.setIntegerValueField(.mouseEventClickState, value: Int64(clickIndex))
+                down.post(tap: .cghidEventTap)
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+            if let up = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: pt, mouseButton: cgButton) {
+                up.setIntegerValueField(.mouseEventClickState, value: Int64(clickIndex))
+                up.post(tap: .cghidEventTap)
+            }
+            if clickIndex < count { try? await Task.sleep(for: .milliseconds(45)) }
+        }
+    }
+
+    package func drag(fromX: Double, fromY: Double, toX: Double, toY: Double, steps: Int = 12) async throws {
+        try checkAllowed()
+        let g = try await ensureGeometry()
+        let start = g.globalPoint(x: fromX, y: fromY)
+        let end = g.globalPoint(x: toX, y: toY)
+        let n = max(2, min(steps, 60))
+
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: .milliseconds(20))
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
+        for i in 1...n {
+            let t = CGFloat(i) / CGFloat(n)
+            let p = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    package func scroll(x: Double?, y: Double?, dx: Double, dy: Double) async throws {
+        try checkAllowed()
+        if let x, let y {
+            let g = try await ensureGeometry()
+            let pt = g.globalPoint(x: x, y: y)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        let wheelY = Int32(clamping: Int(dy.rounded()))
+        let wheelX = Int32(clamping: Int(dx.rounded()))
+        if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: wheelY, wheel2: wheelX, wheel3: 0) {
+            ev.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Posts Unicode keyboard events — works in standard text fields AND macOS secure password fields.
+    package func typeText(_ text: String) async throws {
+        try checkAllowed()
+        let utf16 = Array(text.utf16)
+        let chunkSize = 16
+        var idx = 0
+        while idx < utf16.count {
+            let end = min(idx + chunkSize, utf16.count)
+            var slice = Array(utf16[idx..<end])
+            if let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) {
+                down.keyboardSetUnicodeString(stringLength: slice.count, unicodeString: &slice)
+                down.post(tap: .cghidEventTap)
+            }
+            if let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
+                up.keyboardSetUnicodeString(stringLength: slice.count, unicodeString: &slice)
+                up.post(tap: .cghidEventTap)
+            }
+            idx = end
+            if idx < utf16.count { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+    }
+
+    package func pressKeys(_ chord: String) async throws {
+        try checkAllowed()
+        let parts = chord
+            .lowercased()
+            .split(whereSeparator: { $0 == "+" || $0 == " " || $0 == "-" })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        guard !parts.isEmpty else { throw SurfaceError.invalidKeys(chord) }
+
+        var flags: CGEventFlags = []
+        var keyName: String?
+        for part in parts {
+            switch part {
+            case "cmd", "command", "super", "meta": flags.insert(.maskCommand)
+            case "shift": flags.insert(.maskShift)
+            case "alt", "opt", "option": flags.insert(.maskAlternate)
+            case "ctrl", "control": flags.insert(.maskControl)
+            case "fn": flags.insert(.maskSecondaryFn)
+            default: keyName = part
+            }
+        }
+        guard let name = keyName, let keyCode = Self.virtualKeyCode(for: name) else {
+            throw SurfaceError.invalidKeys(chord)
+        }
+        if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
+            down.flags = flags
+            down.post(tap: .cghidEventTap)
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+        if let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
+            up.flags = flags
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
+    private static func encodeJPEG(_ image: CGImage, quality: CGFloat) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+
+    static func virtualKeyCode(for name: String) -> CGKeyCode? {
+        switch name {
+        case "return", "enter": return 36
+        case "tab": return 48
+        case "space", "spacebar": return 49
+        case "delete", "backspace": return 51
+        case "forwarddelete", "del": return 117
+        case "escape", "esc": return 53
+        case "left": return 123
+        case "right": return 124
+        case "down": return 125
+        case "up": return 126
+        case "home": return 115
+        case "end": return 119
+        case "pageup", "pgup": return 116
+        case "pagedown", "pgdn": return 121
+        case "f1": return 122
+        case "f2": return 120
+        case "f3": return 99
+        case "f4": return 118
+        case "f5": return 96
+        case "f6": return 97
+        case "f7": return 98
+        case "f8": return 100
+        case "f9": return 101
+        case "f10": return 109
+        case "f11": return 103
+        case "f12": return 111
+        case "a": return 0
+        case "s": return 1
+        case "d": return 2
+        case "f": return 3
+        case "h": return 4
+        case "g": return 5
+        case "z": return 6
+        case "x": return 7
+        case "c": return 8
+        case "v": return 9
+        case "b": return 11
+        case "q": return 12
+        case "w": return 13
+        case "e": return 14
+        case "r": return 15
+        case "y": return 16
+        case "t": return 17
+        case "1": return 18
+        case "2": return 19
+        case "3": return 20
+        case "4": return 21
+        case "6": return 22
+        case "5": return 23
+        case "=": return 24
+        case "9": return 25
+        case "7": return 26
+        case "-": return 27
+        case "8": return 28
+        case "0": return 29
+        case "]": return 30
+        case "o": return 31
+        case "u": return 32
+        case "[": return 33
+        case "i": return 34
+        case "p": return 35
+        case "l": return 37
+        case "j": return 38
+        case "'": return 39
+        case "k": return 40
+        case ";": return 41
+        case "\\": return 42
+        case ",": return 43
+        case "/": return 44
+        case "n": return 45
+        case "m": return 46
+        case ".": return 47
+        case "`": return 50
+        default: return nil
+        }
+    }
+}

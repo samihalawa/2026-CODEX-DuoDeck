@@ -24,6 +24,7 @@ struct SettingsPane: View {
             case .devices: LiveDevicesPane(model: model, settings: model.settings)
             case .streaming: StreamingPane(model: model, settings: model.settings)
             case .network: LiveNetworkPane(model: model, settings: model.settings)
+            case .assistant: AssistantPane()
             case .advanced: AdvancedPane(model: model)
             default: GeneralPane(model: model, settings: model.settings, previewUpdates: previewUpdates,
                                  previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)

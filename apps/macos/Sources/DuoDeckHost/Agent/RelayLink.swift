@@ -1,0 +1,238 @@
+import Foundation
+import Network
+
+/// Maintains an outbound WebSocket from DuoDeck Host to the public relay (`wss://duodeck.megawebs.com/relay/host`),
+/// so external MCP clients hit `https://duodeck.megawebs.com/mcp/<token>` with zero localhost/port-forwarding setup.
+package final class RelayLink: @unchecked Sendable {
+    package enum Status: Equatable, Sendable {
+        case disabled
+        case connecting
+        case connected
+        case offline(String)
+
+        package var label: String {
+            switch self {
+            case .disabled: return "Disabled"
+            case .connecting: return "Connecting…"
+            case .connected: return "Connected to relay"
+            case .offline(let why): return why.isEmpty ? "Offline" : "Offline (\(why))"
+            }
+        }
+    }
+
+    private let session: URLSession
+    private let server: MCPServer
+    private let pathMonitor = NWPathMonitor()
+    private let monitorQueue = DispatchQueue(label: "duodeck.relay.path")
+    private let lock = NSLock()
+
+    private var task: URLSessionWebSocketTask?
+    private var pingTimer: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var backoffSeconds: Double = 1
+    private var enabled = false
+    private var relayURL: URL?
+    private var token: String = ""
+    private var tokenHash: String = ""
+    private var hostID: String
+
+    package var onStatusChange: (@Sendable (Status) -> Void)?
+
+    package init(server: MCPServer, hostID: String) {
+        self.server = server
+        self.hostID = hostID
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.waitsForConnectivity = true
+        self.session = URLSession(configuration: cfg)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self, path.status == .satisfied else { return }
+            self.triggerImmediateReconnectIfNeeded()
+        }
+        pathMonitor.start(queue: monitorQueue)
+    }
+
+    deinit {
+        pathMonitor.cancel()
+        disconnect()
+    }
+
+    package func configure(enabled: Bool, relayURL: URL, token: String) {
+        lock.lock()
+        self.enabled = enabled
+        self.relayURL = relayURL
+        self.token = token
+        self.tokenHash = AgentKeychain.sha256Hex(token)
+        lock.unlock()
+
+        if enabled, !token.isEmpty {
+            backoffSeconds = 1
+            connect()
+        } else {
+            disconnect()
+            onStatusChange?(.disabled)
+        }
+    }
+
+    package func disconnect() {
+        reconnectTask?.cancel(); reconnectTask = nil
+        pingTimer?.cancel(); pingTimer = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+    }
+
+    private func triggerImmediateReconnectIfNeeded() {
+        lock.lock()
+        let shouldReconnect = enabled && task == nil
+        lock.unlock()
+        if shouldReconnect {
+            backoffSeconds = 1
+            connect()
+        }
+    }
+
+    private func connect() {
+        reconnectTask?.cancel(); reconnectTask = nil
+        pingTimer?.cancel(); pingTimer = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+
+        lock.lock()
+        guard enabled, let url = relayURL, !tokenHash.isEmpty else {
+            lock.unlock()
+            onStatusChange?(.disabled)
+            return
+        }
+        let hash = tokenHash
+        let id = hostID
+        lock.unlock()
+
+        onStatusChange?(.connecting)
+        let ws = session.webSocketTask(with: url)
+        task = ws
+        ws.resume()
+
+        let hello: [String: Any] = [
+            "type": "hello",
+            "hostId": id,
+            "tokenHash": hash,
+            "version": "1.5.0",
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: hello),
+           let text = String(data: data, encoding: .utf8) {
+            ws.send(.string(text)) { [weak self, weak ws] err in
+                guard let self, let ws, self.isCurrent(ws) else { return }
+                if let err {
+                    self.handleDisconnect(why: err.localizedDescription)
+                } else {
+                    self.backoffSeconds = 1
+                    self.onStatusChange?(.connected)
+                    self.startPing(ws)
+                    self.receiveLoop(ws)
+                }
+            }
+        }
+    }
+
+    private func isCurrent(_ ws: URLSessionWebSocketTask) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return task === ws && enabled
+    }
+
+    private func startPing(_ ws: URLSessionWebSocketTask) {
+        pingTimer?.cancel()
+        pingTimer = Task { [weak self, weak ws] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled, let self, let ws, self.isCurrent(ws) else { return }
+                ws.sendPing { err in
+                    if let err {
+                        self.handleDisconnect(why: err.localizedDescription)
+                    }
+                }
+            }
+        }
+    }
+
+    private func receiveLoop(_ ws: URLSessionWebSocketTask) {
+        ws.receive { [weak self, weak ws] result in
+            guard let self, let ws, self.isCurrent(ws) else { return }
+            switch result {
+            case .failure(let err):
+                self.handleDisconnect(why: err.localizedDescription)
+            case .success(let message):
+                let data: Data?
+                switch message {
+                case .string(let s): data = s.data(using: .utf8)
+                case .data(let d): data = d
+                @unknown default: data = nil
+                }
+                if let data {
+                    Task { await self.handleIncoming(data, on: ws) }
+                }
+                self.receiveLoop(ws)
+            }
+        }
+    }
+
+    private func handleIncoming(_ data: Data, on ws: URLSessionWebSocketTask) async {
+        guard let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = msg["type"] as? String else { return }
+        guard type == "rpc",
+              let rpcID = msg["id"] as? String,
+              let presentedToken = msg["token"] as? String,
+              let bodyDict = msg["body"] else { return }
+
+        lock.lock()
+        let expected = self.token
+        lock.unlock()
+
+        // Host verifies token again in constant time — never trusts the relay blindly.
+        guard AgentKeychain.constantTimeEqual(presentedToken, expected) else {
+            sendResult(id: rpcID, bodyData: Data("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"Unauthorized\"}}".utf8), on: ws)
+            return
+        }
+
+        let bodyData = (try? JSONSerialization.data(withJSONObject: bodyDict)) ?? Data()
+        let responseData = await server.handleJSON(body: bodyData)
+        sendResult(id: rpcID, bodyData: responseData, on: ws)
+    }
+
+    private func sendResult(id: String, bodyData: Data, on ws: URLSessionWebSocketTask) {
+        guard isCurrent(ws) else { return }
+        let bodyObj: Any = bodyData.isEmpty
+            ? NSNull()
+            : ((try? JSONSerialization.jsonObject(with: bodyData)) ?? NSNull())
+        let envelope: [String: Any] = [
+            "type": "rpc-result",
+            "id": id,
+            "body": bodyObj,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: envelope),
+              let text = String(data: data, encoding: .utf8) else { return }
+        ws.send(.string(text)) { _ in }
+    }
+
+    private func handleDisconnect(why: String) {
+        lock.lock()
+        let stillEnabled = enabled
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        let delay = backoffSeconds
+        backoffSeconds = min(backoffSeconds * 2, 30)
+        lock.unlock()
+
+        pingTimer?.cancel(); pingTimer = nil
+        guard stillEnabled else {
+            onStatusChange?(.disabled)
+            return
+        }
+        onStatusChange?(.offline(why.prefix(40).description))
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+            guard !Task.isCancelled else { return }
+            self?.connect()
+        }
+    }
+}
