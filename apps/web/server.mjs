@@ -106,6 +106,121 @@ function oauthWwwAuthenticate(error = "invalid_token", description = "Sign in wi
   return `Bearer resource_metadata="${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource", scope="openid profile email", error="${clean(error)}", error_description="${clean(description)}"`;
 }
 
+const STATIC_MCP_INSTRUCTIONS = "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.";
+const STATIC_MCP_VERSIONS = new Set(["2025-06-18", "2025-11-25", "2025-03-26"]);
+const BATCH_ACTIONS = ["click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait"];
+const makeTool = (name, description, properties, required, title, readOnly, destructive, idempotent, openWorld) => ({
+  name,
+  title,
+  description,
+  inputSchema: { type: "object", properties, required },
+  annotations: { title, readOnlyHint: readOnly, destructiveHint: destructive, idempotentHint: idempotent, openWorldHint: openWorld },
+});
+const STATIC_MCP_TOOLS = [
+  makeTool("perform_steps", "Run ordered GUI actions in one request. Use only for steps that can be chosen from the current view. Stops on failure. Returns a fresh screenshot by default.", {
+    steps: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", required: ["action"], properties: {
+      action: { type: "string", enum: BATCH_ACTIONS },
+      x: { type: "number" }, y: { type: "number" },
+      from_x: { type: "number" }, from_y: { type: "number" },
+      to_x: { type: "number" }, to_y: { type: "number" },
+      dx: { type: "number" }, dy: { type: "number" },
+      button: { type: "string", enum: ["left", "right"] }, count: { type: "integer" },
+      text: { type: "string" }, keys: { type: "string" }, seconds: { type: "number" },
+    } } },
+    frontmost_bundle_id: { type: "string", description: "Abort before any step if this app is not in the foreground." },
+    require_secure_field: { type: "boolean", description: "Require a focused secure text field before each step. Requires frontmost_bundle_id." },
+    screenshot: { type: "boolean", default: true },
+    display_id: { type: "integer" },
+    settle_seconds: { type: "number", minimum: 0.05, maximum: 2 },
+  }, ["steps"], "Run Ordered Mac UI Steps", false, true, false, true),
+  makeTool("screenshot", "Capture the Mac screen as JPEG and return its pixel dimensions.", {
+    display_id: { type: "integer", description: "Optional display ID from screen_info." },
+  }, [], "Capture Mac Screenshot", true, false, true, false),
+  makeTool("click", "Left-click or right-click at screenshot pixel coordinates.", {
+    x: { type: "number", description: "Horizontal pixel coordinate in the latest screenshot." },
+    y: { type: "number", description: "Vertical pixel coordinate in the latest screenshot." },
+    button: { type: "string", enum: ["left", "right"], description: "Mouse button (default: left)." },
+    count: { type: "integer", minimum: 1, maximum: 3, description: "Click count (1-3)." },
+  }, ["x", "y"], "Click Screen Coordinates", false, true, false, true),
+  makeTool("double_click", "Double-click at screenshot pixel coordinates.", {
+    x: { type: "number", description: "Horizontal pixel coordinate." },
+    y: { type: "number", description: "Vertical pixel coordinate." },
+  }, ["x", "y"], "Double-Click Coordinates", false, true, false, true),
+  makeTool("right_click", "Right-click at screenshot pixel coordinates to open a context menu.", {
+    x: { type: "number", description: "Horizontal pixel coordinate." },
+    y: { type: "number", description: "Vertical pixel coordinate." },
+  }, ["x", "y"], "Right-Click Coordinates", false, true, false, true),
+  makeTool("move", "Move the pointer to screenshot pixel coordinates without clicking.", {
+    x: { type: "number", description: "Horizontal pixel coordinate." },
+    y: { type: "number", description: "Vertical pixel coordinate." },
+  }, ["x", "y"], "Move Pointer", false, false, true, false),
+  makeTool("drag", "Drag smoothly from (from_x, from_y) to (to_x, to_y) in screenshot pixels.", {
+    from_x: { type: "number", description: "Start X pixel coordinate." },
+    from_y: { type: "number", description: "Start Y pixel coordinate." },
+    to_x: { type: "number", description: "End X pixel coordinate." },
+    to_y: { type: "number", description: "End Y pixel coordinate." },
+  }, ["from_x", "from_y", "to_x", "to_y"], "Drag Between Coordinates", false, true, false, true),
+  makeTool("scroll", "Scroll at optional screenshot pixel coordinates.", {
+    x: { type: "number", description: "Optional X pixel coordinate to scroll at." },
+    y: { type: "number", description: "Optional Y pixel coordinate to scroll at." },
+    dx: { type: "number", description: "Horizontal scroll delta." },
+    dy: { type: "number", description: "Vertical scroll delta (negative scrolls down)." },
+  }, ["dy"], "Scroll Screen", false, false, false, false),
+  makeTool("type_text", "Type Unicode text into the focused field. For secure fields that reject Unicode events, use physical key chords in perform_steps.", {
+    text: { type: "string", description: "Unicode text to type." },
+  }, ["text"], "Type Text", false, true, false, true),
+  makeTool("press_keys", "Press a key chord such as 'cmd+space', 'enter', 'cmd+shift+4', or 'esc'.", {
+    keys: { type: "string", description: "Key name or '+'-joined chord." },
+  }, ["keys"], "Press Key Chord", false, true, false, true),
+  makeTool("wait", "Pause briefly in seconds (0.05 to 30) while the UI updates.", {
+    seconds: { type: "number", minimum: 0.05, maximum: 30, description: "Seconds to wait." },
+  }, ["seconds"], "Wait for UI", true, false, true, false),
+  makeTool("screen_info", "Inspect online displays, lock state, frontmost app, and Accessibility status.", {}, [], "Get Screen & Host Info", true, false, true, false),
+  makeTool("act", "Run the built-in visual GUI agent loop to achieve a natural-language goal on this Mac.", {
+    instruction: { type: "string", description: "Clear goal for the Mac visual agent." },
+  }, ["instruction"], "Run Visual GUI Goal", false, true, false, true),
+  makeTool("ask", "Answer a question about what is currently visible on the Mac screen.", {
+    question: { type: "string", description: "Question about the current screen." },
+  }, ["question"], "Ask About Screen", true, false, true, false),
+  makeTool("locate", "Locate a UI element on the current Mac screen and return its pixel center (x, y).", {
+    description: { type: "string", description: "Visual description of the target element." },
+  }, ["description"], "Locate UI Element", true, false, true, false),
+];
+
+function handleStaticOAuthDiscovery(body, res) {
+  const id = body?.id ?? null;
+  const method = body?.method;
+  if (method === "initialize") {
+    const requested = body?.params?.protocolVersion || "2025-06-18";
+    const protocolVersion = STATIC_MCP_VERSIONS.has(requested) ? requested : "2025-06-18";
+    sendJson(res, 200, {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "duodeck-host", version },
+        instructions: STATIC_MCP_INSTRUCTIONS,
+      },
+    });
+    return true;
+  }
+  if (method === "notifications/initialized" || method === "notifications/cancelled") {
+    res.writeHead(202, { "Cache-Control": "no-store" });
+    res.end();
+    return true;
+  }
+  if (method === "ping") {
+    sendJson(res, 200, { jsonrpc: "2.0", id, result: {} });
+    return true;
+  }
+  if (method === "tools/list") {
+    sendJson(res, 200, { jsonrpc: "2.0", id, result: { tools: STATIC_MCP_TOOLS } });
+    return true;
+  }
+  return false;
+}
+
 function sha256Hex(value) {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -241,6 +356,9 @@ async function handleMcpRequest(req, res, pathname) {
   }
 
   if (!ws || ws.readyState !== 1) {
+    if (oauthUser && handleStaticOAuthDiscovery(body, res)) {
+      return;
+    }
     const msg = oauthUser
       ? `No Mac host is currently linked to ${oauthUser.email || "your Megawebs account"}. Open DuoDeck Host > Assistant > Remote Control (MCP) to connect your Mac.`
       : "Your Mac is offline or DuoDeck Host is not running";
@@ -366,7 +484,7 @@ const app = http.createServer(async (req,res)=>{
       documentation: "https://duodeck.megawebs.com/support#mcp",
       privacy: "https://duodeck.megawebs.com/privacy",
       terms: "https://duodeck.megawebs.com/terms",
-      toolsCount: 14,
+      toolsCount: STATIC_MCP_TOOLS.length,
     };
     const payload = Buffer.from(JSON.stringify(discovery, null, 2), "utf8");
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": payload.byteLength, "Cache-Control": "public, max-age=300" });
@@ -438,9 +556,13 @@ app.on("upgrade", (req, socket, head) => {
         }
         registeredHash = hash;
         hostsByHash.set(hash, ws);
-        if (typeof msg.userId === "string" && msg.userId.trim()) {
-          registeredUserId = msg.userId.trim();
-          hostsByUserId.set(registeredUserId, ws);
+        if (typeof msg.oauthToken === "string" && msg.oauthToken.trim()) {
+          verifyOAuthJwt(msg.oauthToken.trim()).then((verified) => {
+            if (verified?.userId && ws.readyState === 1) {
+              registeredUserId = verified.userId;
+              hostsByUserId.set(registeredUserId, ws);
+            }
+          }).catch(() => {});
         }
         return;
       }

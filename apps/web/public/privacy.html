@@ -84,12 +84,21 @@
     <h2>Update checks</h2>
     <p>When DuoDeck Host checks for updates, it asks GitHub Releases for the latest version. GitHub receives the request's IP address and the app version. You can turn off automatic checks in DuoDeck Host's settings.</p>
 
+    <h2>Categories of personal data, purposes, and recipients</h2>
+    <ul>
+      <li><strong>Mac remote-control payloads (optional MCP relay):</strong> Screenshots, UI queries, and JSON-RPC commands sent while Remote Control (MCP) is enabled. <em>Purpose:</em> solely to execute the actions you authorize on your paired Mac. <em>Recipients:</em> relayed transiently only between your authorized AI client and your Mac; never shared with advertisers, brokers, or training pipelines.</li>
+      <li><strong>Optional Megawebs account data:</strong> Name, email address, and account identifier via <code>auth.megawebs.com</code>. <em>Purpose:</em> account sign-in and linking your devices. <em>Recipients:</em> Agents AI Ltd. (<code>auth.megawebs.com</code> identity service) only.</li>
+      <li><strong>Routing token hash:</strong> SHA-256 hash of your per-Mac MCP token in relay memory. <em>Purpose:</em> matching incoming requests to your connected Mac. <em>Recipients:</em> none (memory-only, never logged).</li>
+      <li><strong>Website analytics (opt-in only):</strong> Basic page-view events on <code>posthog.megawebs.com</code> only if you click Accept. <em>Purpose:</em> aggregate site performance measurement. <em>Recipients:</em> Agents AI Ltd. self-hosted PostHog only.</li>
+      <li><strong>Update checks &amp; Assistant provider:</strong> GitHub Releases receives IP address and app version if automatic update checks are enabled. If you configure your own AI provider inside DuoDeck Host's built-in Assistant, requests go directly from your Mac to that provider under your own API key and terms.</li>
+    </ul>
+
     <h2>Data retention</h2>
     <p><strong>Remote Control (MCP) relay data:</strong> Screenshots and JSON-RPC payloads are relayed transiently in memory and are <strong>not retained</strong> after each request completes (zero seconds on disk, no database storage, no backup archive). The SHA-256 hash of your active routing token is kept in memory only while DuoDeck Host maintains its relay connection and is removed immediately when you disconnect, disable Remote Control (MCP), or revoke the token.</p>
     <p><strong>Optional Megawebs account data:</strong> Account profile data (name, email address, account identifier) is retained only while your account remains active and is deleted upon request to <a href="mailto:support@megawebs.com">support@megawebs.com</a> or via account deletion in the app. Website analytics consent choices stay in your browser until you clear them.</p>
 
     <h2>Personal-data practices beyond core functionality</h2>
-    <p>DuoDeck does not collect, sell, rent, share, or monetize personal data for advertising, marketing, cross-app tracking, or user profiling. No third-party advertising SDKs, data brokers, or AI model training pipelines receive your screenshots, keystrokes, clipboard, or account information. Optional site analytics on <code>posthog.megawebs.com</code> run only if you explicitly click Accept on the website banner.</p>
+    <p><strong>None.</strong> Beyond delivering the core functionality of connecting your devices and routing authorized commands to your paired Mac (plus optional opt-in website analytics on <code>posthog.megawebs.com</code> if you click Accept), DuoDeck collects, uses, retains, sells, rents, shares, or transfers <strong>no personal data</strong>. There is no advertising, no marketing outreach, no cross-app tracking, no behavioral profiling, no data-broker sharing, and no AI model training on your screenshots, keystrokes, clipboard, or account information.</p>
 
     <h2>Contact</h2>
     <p>Privacy questions: <a href="mailto:support@megawebs.com">support@megawebs.com</a>.</p>
