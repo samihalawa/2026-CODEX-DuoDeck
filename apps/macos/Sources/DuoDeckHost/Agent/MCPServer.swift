@@ -60,7 +60,7 @@ package final class MCPServer: @unchecked Sendable {
             return Self.encodeResult(id: id, result: [
                 "protocolVersion": version,
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "duodeck-host", "version": "1.5.4"],
+                "serverInfo": ["name": "duodeck-host", "version": "1.5.5"],
                 "instructions": "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.",
             ])
         case "notifications/initialized", "notifications/cancelled":

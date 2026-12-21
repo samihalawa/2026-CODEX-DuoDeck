@@ -34,6 +34,7 @@ package final class RelayLink: @unchecked Sendable {
     private var relayURL: URL?
     private var token: String = ""
     private var tokenHash: String = ""
+    private var oauthToken: String = ""
     private var hostID: String
 
     package var onStatusChange: (@Sendable (Status) -> Void)?
@@ -57,12 +58,13 @@ package final class RelayLink: @unchecked Sendable {
         disconnect()
     }
 
-    package func configure(enabled: Bool, relayURL: URL, token: String) {
+    package func configure(enabled: Bool, relayURL: URL, token: String, oauthToken: String = "") {
         lock.lock()
         self.enabled = enabled
         self.relayURL = relayURL
         self.token = token
         self.tokenHash = AgentKeychain.sha256Hex(token)
+        self.oauthToken = oauthToken.trimmingCharacters(in: .whitespacesAndNewlines)
         lock.unlock()
 
         if enabled, !token.isEmpty {
@@ -103,6 +105,7 @@ package final class RelayLink: @unchecked Sendable {
             return
         }
         let hash = tokenHash
+        let auth = oauthToken
         let id = hostID
         lock.unlock()
 
@@ -111,12 +114,15 @@ package final class RelayLink: @unchecked Sendable {
         task = ws
         ws.resume()
 
-        let hello: [String: Any] = [
+        var hello: [String: Any] = [
             "type": "hello",
             "hostId": id,
             "tokenHash": hash,
-            "version": "1.5.4",
+            "version": "1.5.5",
         ]
+        if !auth.isEmpty {
+            hello["oauthToken"] = auth
+        }
         if let data = try? JSONSerialization.data(withJSONObject: hello),
            let text = String(data: data, encoding: .utf8) {
             ws.send(.string(text)) { [weak self, weak ws] err in

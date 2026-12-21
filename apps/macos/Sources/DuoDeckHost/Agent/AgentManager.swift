@@ -49,6 +49,7 @@ package final class AgentManager: ObservableObject {
         }
     }
     @Published package private(set) var mcpToken: String = ""
+    private var oauthToken: String = ""
     @Published package var relayStatus: RelayLink.Status = .disabled
     @Published package var sources: [AgentModelSourceInfo] = []
     @Published package var selection: AgentModelSelection {
@@ -386,12 +387,19 @@ package final class AgentManager: ObservableObject {
         }
     }
 
+    package func setOAuthToken(_ token: String?) {
+        let normalized = (token ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized != oauthToken else { return }
+        oauthToken = normalized
+        applyRelay()
+    }
+
     private func applyRelay() {
         guard mcpEnabled, !mcpToken.isEmpty, let url = URL(string: relayURLString) else {
-            relayLink.configure(enabled: false, relayURL: URL(string: Self.defaultRelayURL)!, token: "")
+            relayLink.configure(enabled: false, relayURL: URL(string: Self.defaultRelayURL)!, token: "", oauthToken: "")
             return
         }
-        relayLink.configure(enabled: true, relayURL: url, token: mcpToken)
+        relayLink.configure(enabled: true, relayURL: url, token: mcpToken, oauthToken: oauthToken)
     }
 
     private func appendLog(source: String, tool: String, summary: String, ok: Bool) {

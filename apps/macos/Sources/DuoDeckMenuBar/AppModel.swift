@@ -445,7 +445,11 @@ final class AppModel {
     // MARK: Megawebs Account & Automatic iPhone -> Mac Sync
 
     func restoreAccount() {
-        guard !synthetic, let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService) else { return }
+        guard !synthetic, let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService) else {
+            AgentManager.shared.setOAuthToken(nil)
+            return
+        }
+        AgentManager.shared.setOAuthToken(token)
         Task { @MainActor [weak self] in
             await self?.refreshAccount(token: token)
         }
@@ -465,9 +469,11 @@ final class AppModel {
                 account = MegawebsAccountState(user: user, entitlement: app)
                 accountDevices = me.devices ?? []
                 authError = nil
+                AgentManager.shared.setOAuthToken(token)
                 await registerAndFetchAccountDevices(token: token)
             } else {
                 MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
+                AgentManager.shared.setOAuthToken(nil)
                 account = nil
                 accountDevices = []
             }
@@ -529,6 +535,7 @@ final class AppModel {
                         fingerprint: fp
                     )
                     MegawebsAuthClient.saveToken(tokenRes.accessToken, service: Self.authKeychainService)
+                    AgentManager.shared.setOAuthToken(tokenRes.accessToken)
                     self.account = MegawebsAccountState(user: tokenRes.user, entitlement: tokenRes.app)
                     self.authError = nil
                     await self.registerAndFetchAccountDevices(token: tokenRes.accessToken)
@@ -577,6 +584,7 @@ final class AppModel {
                 do {
                     let tokenRes = try await MegawebsAuthClient.exchangeOAuthCode(code: code, verifier: pkce.verifier)
                     MegawebsAuthClient.saveToken(tokenRes.accessToken, service: Self.authKeychainService)
+                    AgentManager.shared.setOAuthToken(tokenRes.accessToken)
                     self.account = MegawebsAccountState(user: tokenRes.user, entitlement: tokenRes.app)
                     self.authError = nil
                     await self.registerAndFetchAccountDevices(token: tokenRes.accessToken)
@@ -597,6 +605,7 @@ final class AppModel {
     func signOutOnMac() {
         let token = MegawebsAuthClient.loadToken(service: Self.authKeychainService)
         MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
+        AgentManager.shared.setOAuthToken(nil)
         account = nil
         accountDevices = []
         authError = nil
@@ -617,6 +626,7 @@ final class AppModel {
         do {
             try await MegawebsAuthClient.deleteAccount(token: token)
             MegawebsAuthClient.deleteToken(service: Self.authKeychainService)
+            AgentManager.shared.setOAuthToken(nil)
             account = nil
             accountDevices = []
         } catch {

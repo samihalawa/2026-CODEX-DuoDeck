@@ -8,7 +8,7 @@ import { WebSocketServer } from "ws";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "public");
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || "0.0.0.0";
-const version = process.env.DUODECK_VERSION || "1.5.4";
+const version = process.env.DUODECK_VERSION || "1.5.5";
 const commit = process.env.SOURCE_COMMIT || process.env.GIT_COMMIT_SHA || "unpublished";
 const assetVersion = encodeURIComponent(commit === "unpublished" ? version : commit);
 const mime = Object.freeze({
@@ -80,16 +80,38 @@ async function verifyOpaqueOAuthToken(token) {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(6000),
     });
+    if (res.ok) {
+      const data = await res.json();
+      const userId = String(data?.sub || data?.id || "").trim();
+      if (userId) {
+        const user = { userId, email: String(data?.email || "") };
+        oauthTokenCache.set(key, { user, exp: Date.now() + 60_000 });
+        return user;
+      }
+    }
+  } catch {}
+  try {
+    const res = await fetch(`${AUTH_BASE}/v1/me?app=duodeck`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(6000),
+    });
     if (!res.ok) return null;
     const data = await res.json();
-    const userId = String(data?.sub || data?.id || "").trim();
+    const userId = data?.authenticated ? String(data?.user?.id || "").trim() : "";
     if (!userId) return null;
-    const user = { userId, email: String(data?.email || "") };
+    const user = { userId, email: String(data?.user?.email || "") };
     oauthTokenCache.set(key, { user, exp: Date.now() + 60_000 });
     return user;
   } catch {
     return null;
   }
+}
+
+async function verifyOAuthToken(token) {
+  const raw = String(token || "").trim();
+  if (!raw) return null;
+  if (raw.split(".").length === 3) return verifyOAuthJwt(raw);
+  return verifyOpaqueOAuthToken(raw);
 }
 
 async function verifyOAuthJwt(token) {
@@ -593,8 +615,11 @@ app.on("upgrade", (req, socket, head) => {
         registeredHash = hash;
         hostsByHash.set(hash, ws);
         if (typeof msg.oauthToken === "string" && msg.oauthToken.trim()) {
-          verifyOAuthJwt(msg.oauthToken.trim()).then((verified) => {
+          verifyOAuthToken(msg.oauthToken.trim()).then((verified) => {
             if (verified?.userId && ws.readyState === 1) {
+              if (registeredUserId && registeredUserId !== verified.userId && hostsByUserId.get(registeredUserId) === ws) {
+                hostsByUserId.delete(registeredUserId);
+              }
               registeredUserId = verified.userId;
               hostsByUserId.set(registeredUserId, ws);
             }
