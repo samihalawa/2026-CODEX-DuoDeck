@@ -207,48 +207,54 @@
       .catch(() => {});
   }
 
-  // Preview: one segmented control picks the device.
-  const deviceSelector = document.getElementById("deviceSelector");
-  const deviceFrame = document.getElementById("deviceFrame");
-  const deviceCaption = document.getElementById("deviceCaption");
-  if (!deviceSelector || !deviceFrame) return;
+  // Interactive MCP client snippet tabs
+  const mcpTabs = document.getElementById("mcpTabs");
+  const mcpSnippet = document.getElementById("mcpSnippet");
+  const mcpCopy = document.getElementById("mcpCopy");
+  if (!mcpTabs || !mcpSnippet) return;
 
-  const captions = {
-    iphone: "On iPhone, the picture fills the screen.",
-    duo: "On an open iPhone Duo, the picture sits on one side and the trackpad on the other.",
-    ipad: "On iPad, the picture stays above the keyboard row.",
+  const snippets = {
+    claude: 'claude mcp add --transport http duodeck https://duodeck.megawebs.com/mcp/<token>',
+    cursor: '{\n  "mcpServers": {\n    "duodeck": {\n      "url": "https://duodeck.megawebs.com/mcp/<token>"\n    }\n  }\n}',
+    codex: '[mcp_servers.duodeck]\nurl = "https://duodeck.megawebs.com/mcp/<token>"',
+    midscene: 'DUODECK_MCP_URL="https://duodeck.megawebs.com/mcp/<token>" \\\n  npx -y @midscene/connect@1.20.1 serve packages/midscene-duodeck/duodeck.device.mjs',
   };
-  const descriptions = {
-    iphone: "Your Mac’s screen filling an iPhone held sideways",
-    duo: "Your Mac’s screen on an open iPhone Duo, with the trackpad and keys beside it",
-    ipad: "Your Mac’s screen on an iPad, with the keyboard row below it",
-  };
-  const segments = Array.from(deviceSelector.querySelectorAll("button[data-device]"));
 
-  function select(device, focus) {
-    segments.forEach((button) => {
-      const on = button.dataset.device === device;
-      button.setAttribute("aria-checked", String(on));
-      button.tabIndex = on ? 0 : -1;
-      if (on && focus) button.focus();
+  let activeMcp = "claude";
+  const tabButtons = Array.from(mcpTabs.querySelectorAll("button[data-mcp]"));
+
+  function selectMcp(key, focus) {
+    activeMcp = key;
+    tabButtons.forEach((btn) => {
+      const on = btn.dataset.mcp === key;
+      btn.setAttribute("aria-selected", String(on));
+      btn.tabIndex = on ? 0 : -1;
+      if (on && focus) btn.focus();
     });
-    deviceFrame.dataset.device = device;
-    deviceFrame.setAttribute("aria-label", descriptions[device]);
-    if (deviceCaption) deviceCaption.textContent = captions[device];
+    const code = mcpSnippet.querySelector("code");
+    if (code) code.textContent = snippets[key];
   }
 
-  deviceSelector.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-device]");
-    if (!button) return;
-    select(button.dataset.device, false);
-    track("duodeck_preview_device", { device: button.dataset.device });
+  mcpTabs.addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-mcp]");
+    if (!btn) return;
+    selectMcp(btn.dataset.mcp, false);
   });
-  deviceSelector.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+  mcpTabs.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
-    const current = segments.findIndex((button) => button.getAttribute("aria-checked") === "true");
-    const step = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
-    select(segments[(current + step + segments.length) % segments.length].dataset.device, true);
+    const current = tabButtons.findIndex((b) => b.getAttribute("aria-selected") === "true");
+    const step = event.key === "ArrowLeft" ? -1 : 1;
+    selectMcp(tabButtons[(current + step + tabButtons.length) % tabButtons.length].dataset.mcp, true);
   });
-  select(deviceFrame.dataset.device || "duo", false);
+  if (mcpCopy) {
+    mcpCopy.addEventListener("click", () => {
+      const text = snippets[activeMcp] || "";
+      navigator.clipboard?.writeText(text).then(() => {
+        mcpCopy.textContent = "Copied";
+        setTimeout(() => { mcpCopy.textContent = "Copy"; }, 1500);
+      }).catch(() => {});
+    });
+  }
+  selectMcp("claude", false);
 })();

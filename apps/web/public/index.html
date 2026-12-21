@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DuoDeck · Control your Mac from your iPhone or iPad</title>
-  <meta name="description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts. Free.">
+  <meta name="description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard, shortcut decks, and remote MCP control for AI agents. Free.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://duodeck.megawebs.com/">
@@ -13,14 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DuoDeck">
   <meta property="og:title" content="DuoDeck · Control your Mac from your iPhone or iPad">
-  <meta property="og:description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.">
+  <meta property="og:description" content="See your Mac’s screen on your iPhone or iPad with touch, trackpad, keyboard, shortcut decks, and remote MCP control for AI agents.">
   <meta property="og:url" content="https://duodeck.megawebs.com/">
   <meta property="og:image" content="https://duodeck.megawebs.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="DuoDeck · Control your Mac from your iPhone or iPad">
-  <meta name="twitter:description" content="See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.">
+  <meta name="twitter:description" content="See your Mac’s screen on your iPhone or iPad with touch, trackpad, keyboard, shortcut decks, and remote MCP control.">
   <meta name="twitter:image" content="https://duodeck.megawebs.com/og-image.png">
   <link rel="stylesheet" href="/styles.css?v=__ASSET_VERSION__">
   <link rel="icon" href="/favicon.png?v=__ASSET_VERSION__" type="image/png">
@@ -44,12 +44,8 @@
           "url": "https://duodeck.megawebs.com/",
           "email": "support@megawebs.com"
         },
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
-        "description": "See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard and your own decks of shortcuts."
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "See your Mac’s screen on your iPhone or iPad and use it with touch, a trackpad, a keyboard, shortcut decks, and remote MCP control for AI agents."
       },
       {
         "@type": "FAQPage",
@@ -63,6 +59,11 @@
             "@type": "Question",
             "name": "Why does DuoDeck Host ask for permissions?",
             "acceptedAnswer": { "@type": "Answer", "text": "macOS asks you to allow Screen Recording so DuoDeck Host can show your screen, and Accessibility so your taps and keys reach the Mac." }
+          },
+          {
+            "@type": "Question",
+            "name": "How does remote MCP control work?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Turn on Remote Control (MCP) in DuoDeck Host. Your Mac keeps an outbound connection to our relay so Claude Code, Cursor, Codex, or Midscene can call screenshot, click, type, and act over a public Streamable HTTP URL with a private token." }
           },
           {
             "@type": "Question",
@@ -89,7 +90,7 @@
       <a class="brand" href="/"><img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="28" height="28">DuoDeck</a>
       <nav class="head-links" aria-label="Primary">
         <a href="/#features">Features</a>
-        <a href="/#preview">Preview</a>
+        <a href="/#mcp">AI &amp; MCP</a>
         <a href="/#download">Download</a>
         <a href="/support">Support</a>
         <a href="/blog">Blog</a>
@@ -100,7 +101,7 @@
         <button type="button" class="btn btn-icon menu-button" aria-label="Menu" aria-expanded="false" aria-controls="siteMenu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
         <div class="menu" id="siteMenu" hidden>
           <a href="/#features">Features</a>
-          <a href="/#preview">Preview</a>
+          <a href="/#mcp">AI &amp; MCP</a>
           <a href="/#download">Download</a>
           <a href="/support">Support</a>
           <a href="/blog">Blog</a>
@@ -114,82 +115,87 @@
   <main id="main">
     <section class="wrap hero">
       <h1>Control your Mac from your iPhone or iPad</h1>
-      <p>See your Mac’s screen and use it with touch, a trackpad, a keyboard and your own decks of shortcuts.</p>
+      <p>See your Mac’s screen and use it with touch, a trackpad, a keyboard and your own decks of shortcuts — plus an optional Streamable HTTP MCP endpoint for AI agents.</p>
       <div class="hero-actions">
         <a class="btn btn-prominent" data-mac-download href="https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg">Download for Mac</a>
         <a class="btn" href="https://apps.apple.com/app/id6816359860">Get the iPhone and iPad App</a>
       </div>
     </section>
 
-    <section class="wrap section" id="preview" aria-labelledby="preview-title">
-      <h2 class="visually-hidden" id="preview-title">Preview</h2>
-      <div class="demo">
-        <div class="segmented" role="radiogroup" aria-label="Device" id="deviceSelector">
-          <button type="button" role="radio" aria-checked="false" data-device="iphone">iPhone</button>
-          <button type="button" role="radio" aria-checked="true" data-device="duo">iPhone Duo</button>
-          <button type="button" role="radio" aria-checked="false" data-device="ipad">iPad</button>
-        </div>
-        <div class="device" data-device="duo" id="deviceFrame" role="img" aria-label="Your Mac’s screen on the device, with the trackpad and keys beside it">
-          <div class="stage">
-            <div class="pic"><span class="bar"></span><span class="win"></span><span class="win2"></span><span class="dock"></span></div>
-          </div>
-          <div class="controls">
-            <div class="pad"></div>
-            <div class="keys"><span>esc</span><span>tab</span><span>⌃</span><span>⌥</span><span>⌘</span></div>
-          </div>
-        </div>
-        <p class="demo-caption" id="deviceCaption">On an open iPhone Duo, the picture sits on one side and the trackpad on the other.</p>
-      </div>
+    <section class="wrap section showcase" aria-label="DuoDeck in use">
+      <figure class="hero-media">
+        <img src="/images/hero-duo.webp?v=__ASSET_VERSION__" alt="DuoDeck running on an unfolded iPhone Duo mirroring a MacBook" width="1280" height="720" fetchpriority="high">
+      </figure>
     </section>
 
     <section class="wrap section" id="features">
       <h2>What you can do</h2>
-      <div class="grid grid-3">
+      <div class="feature-rows">
+        <article class="feature-split">
+          <img src="/images/feature-laptop.webp?v=__ASSET_VERSION__" alt="iPhone Duo in half-open Laptop pose with Mac screen above and trackpad plus shortcut deck below" width="1280" height="853" loading="lazy">
+          <div>
+            <h3>Adapts to every posture</h3>
+            <p>Use the whole screen flat, or drag the divider between picture and trackpad in portrait and half-open Laptop pose. Your outer display smartly zooms around the pointer while you work.</p>
+          </div>
+        </article>
+        <article class="feature-split feature-split-flip">
+          <img src="/images/feature-unlock.webp?v=__ASSET_VERSION__" alt="MacBook displaying the macOS lock screen mirrored to an iPhone for remote unlocking" width="1280" height="720" loading="lazy">
+          <div>
+            <h3>Unlock your Mac remotely</h3>
+            <p>When your Mac locks, DuoDeck captures the real lock screen from the active physical display so you can type your password from your phone — even without external display mirroring.</p>
+          </div>
+        </article>
+        <article class="feature-split">
+          <img src="/images/feature-assistant.webp?v=__ASSET_VERSION__" alt="iPhone showing a subtle frosted-glass Assistant bar over a live macOS System Settings window" width="1280" height="720" loading="lazy">
+          <div>
+            <h3>Built-in Assistant &amp; local models</h3>
+            <p>Give plain-English instructions right from the floating glass panel on your iPhone. Run locally with Gemma or Muse Glimmer 1.5, Ollama, LM Studio, OpenRouter, or Antigravity.</p>
+          </div>
+        </article>
+      </div>
+      <div class="grid grid-3" style="margin-top:32px">
         <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="22" height="18" rx="3"/><path d="M3 10h22"/></svg>
-          <h3>One window or the whole desktop</h3>
-          <p>Pick what your Mac shows. Switch windows with a tap.</p>
+          <h3>Low-latency Wi-Fi</h3>
+          <p>Automatically pauses peer-to-peer AWDL hopping while streaming over your network so Wi-Fi stays crisp and responsive.</p>
         </article>
         <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 13V5.5a2 2 0 0 1 4 0V12l5.2 1.1a2.5 2.5 0 0 1 1.9 2.9L21 22a3 3 0 0 1-3 2.5h-5.3a3 3 0 0 1-2.4-1.2L6.5 18a1.8 1.8 0 0 1 2.7-2.4L11 17"/></svg>
-          <h3>Touch or trackpad</h3>
-          <p>Tap where you want to click, or slide like a trackpad.</p>
+          <h3>Fast app switching</h3>
+          <p>Keeps the session and encoder warm across quick app switches and shows your last frame instead of a blank spinner.</p>
         </article>
         <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V7a3 3 0 1 0-3 3h14a3 3 0 1 0-3-3v14a3 3 0 1 0 3-3H7a3 3 0 1 0 3 3z"/></svg>
-          <h3>Decks of shortcuts</h3>
-          <p>Put the commands you use under your thumb.</p>
+          <h3>Decks &amp; Mac menus</h3>
+          <p>Put your favorite shortcuts under your thumb and browse the front app’s full menu bar without auto-hide closing submenus.</p>
         </article>
-        <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="23" height="14" rx="3"/><path d="M7 11.5h1M11 11.5h1M15 11.5h1M19.5 11.5h1.5M8 16.5h12"/></svg>
-          <h3>A real keyboard row</h3>
-          <p>esc, tab and the modifier keys, above your keyboard.</p>
-        </article>
-        <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="5" width="16" height="20" rx="2.5"/><path d="M10.5 3.5h7v3.5h-7z"/><path d="M10 13h8M10 17h6" stroke-linecap="round"/></svg>
-          <h3>Shared clipboard</h3>
-          <p>Copy on one, paste on the other.</p>
-        </article>
-        <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="14" r="10.5"/><path d="M3.5 14h21M14 3.5c3 3 4.5 6.5 4.5 10.5S17 21.5 14 24.5M14 3.5C11 6.5 9.5 10 9.5 14s1.5 7.5 4.5 10.5"/></svg>
-          <h3>Away from Home</h3>
-          <p>Reach the Mac you paired from another network, through your VPN.</p>
-        </article>
+      </div>
+    </section>
+
+    <section class="wrap section" id="mcp">
+      <h2>AI agents &amp; MCP</h2>
+      <p class="section-lead">Enable <strong>Remote Control (MCP)</strong> in DuoDeck Host to get a private public Streamable HTTP URL. Agents can see dialogs, System Settings, and password prompts that standard automation tools miss — and press Esc twice on your Mac to stop anytime.</p>
+      <div class="mcp-panel">
+        <div class="segmented" role="tablist" aria-label="MCP client config" id="mcpTabs">
+          <button type="button" role="tab" aria-selected="true" data-mcp="claude">Claude Code</button>
+          <button type="button" role="tab" aria-selected="false" data-mcp="cursor">Cursor</button>
+          <button type="button" role="tab" aria-selected="false" data-mcp="codex">Codex</button>
+          <button type="button" role="tab" aria-selected="false" data-mcp="midscene">Midscene</button>
+        </div>
+        <div class="code-box">
+          <pre id="mcpSnippet"><code>claude mcp add --transport http duodeck https://duodeck.megawebs.com/mcp/&lt;token&gt;</code></pre>
+          <button type="button" class="btn copy-btn" id="mcpCopy">Copy</button>
+        </div>
       </div>
     </section>
 
     <section class="wrap section" id="download">
       <h2>Get DuoDeck on both devices</h2>
-      <div class="grid">
+      <p class="section-lead" id="downloadStatus" hidden></p>
+      <div class="grid grid-2">
         <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="22" height="15" rx="2.5"/><path d="M10 24h8M14 19v5"/></svg>
           <h3>DuoDeck Host for Mac</h3>
-          <p>Free. macOS 14 or later.</p>
+          <p>Requires macOS 14 or later. Signed and notarized.</p>
           <a class="btn btn-prominent" data-mac-download href="https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg">Download for Mac</a>
-          <p class="card-status" id="downloadStatus" hidden></p>
         </article>
         <article class="card">
-          <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2.5" width="12" height="23" rx="3"/><path d="M12.5 22h3"/></svg>
           <h3>DuoDeck for iPhone and iPad</h3>
           <p>Free on the App Store.</p>
           <a class="btn" href="https://apps.apple.com/app/id6816359860">Open the App Store</a>
@@ -207,6 +213,10 @@
         <details>
           <summary>Why does DuoDeck Host ask for permissions?</summary>
           <p>macOS asks you to allow Screen Recording so DuoDeck Host can show your screen, and Accessibility so your taps and keys reach the Mac.</p>
+        </details>
+        <details>
+          <summary>How does remote MCP control work?</summary>
+          <p>Turn on Remote Control (MCP) in DuoDeck Host. Your Mac keeps an outbound WebSocket to our relay so Claude Code, Cursor, Codex, or Midscene can call screenshot, click, type, and act over a public Streamable HTTP URL with a private token.</p>
         </details>
         <details>
           <summary>Can I reach my Mac away from home?</summary>

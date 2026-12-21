@@ -115,7 +115,7 @@ test("homepage has distinct brand and real claims",async()=>{
   assert.match(body,/>Get the iPhone and iPad App</);
   assert.match(body,/https:\/\/apps\.apple\.com\/app\/id6816359860/);
   assert.match(body,/Get DuoDeck on both devices/);
-  assert.match(body,/Reach the Mac you paired from another network, through your VPN\./);
+  assert.match(body,/AI agents &amp; MCP/);
   assert.match(body,/href="\/styles\.css\?v=web-cache-test"/);
   assert.match(body,/src="\/app\.js\?v=web-cache-test"/);
   assert.match(body,/application\/ld\+json/);
@@ -141,8 +141,8 @@ test("real published icon and og image are available",async()=>{
 test("web controls are real runnable JavaScript",async()=>{
   const r=await fetch(origin+"/app.js");assert.equal(r.status,200);
   const text=await r.text();
-  assert.match(text,/aria-checked/);
-  assert.match(text,/deviceSelector\.addEventListener/);
+  assert.match(text,/aria-selected/);
+  assert.match(text,/mcpTabs\.addEventListener/);
   assert.match(text,/aria-expanded/);
 });
 test("stylesheet uses the design tokens, its breakpoints and no stray effects",async()=>{

@@ -35,7 +35,7 @@
       <a class="brand" href="/"><img src="/mark.svg?v=__ASSET_VERSION__" alt="" width="28" height="28">DuoDeck</a>
       <nav class="head-links" aria-label="Primary">
         <a href="/#features">Features</a>
-        <a href="/#preview">Preview</a>
+        <a href="/#mcp">AI &amp; MCP</a>
         <a href="/#download">Download</a>
         <a href="/support">Support</a>
       </nav>
@@ -45,7 +45,7 @@
         <button type="button" class="btn btn-icon menu-button" aria-label="Menu" aria-expanded="false" aria-controls="siteMenu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
         <div class="menu" id="siteMenu" hidden>
           <a href="/#features">Features</a>
-          <a href="/#preview">Preview</a>
+          <a href="/#mcp">AI &amp; MCP</a>
           <a href="/#download">Download</a>
           <a href="/support">Support</a>
           <hr>
@@ -57,10 +57,13 @@
 
   <main class="wrap text-page" id="main">
     <h1>Privacy Policy</h1>
-    <p class="meta">Updated 3 December 2026</p>
+    <p class="meta">Updated 21 December 2026</p>
 
     <h2>Your devices, connected directly</h2>
-    <p>DuoDeck connects an iPhone or iPad to DuoDeck Host on your Mac. The picture, Mac sound, clipboard text and your input travel between your devices over the connection you set up. The apps use no DuoDeck relay, no advertising SDK and no third-party analytics SDK.</p>
+    <p>DuoDeck connects an iPhone or iPad directly to DuoDeck Host on your Mac. The picture, Mac sound, clipboard text and your input travel between your devices over the connection you set up. Standard remote control uses no DuoDeck relay, no advertising SDK and no third-party analytics SDK.</p>
+
+    <h2>Optional Remote Control (MCP) relay</h2>
+    <p>Remote Control (MCP) is off by default. If you turn it on in DuoDeck Host, your Mac maintains an outbound WebSocket to duodeck.megawebs.com so your authorized AI clients can call MCP tools over a public Streamable HTTP URL. The relay stores only the SHA-256 hash of your token in memory for routing, never logs your token, and passes JSON-RPC requests and screenshots in transit without storing them.</p>
 
     <h2>Optional Megawebs account</h2>
     <p>DuoDeck works without an account. If you choose to sign in through auth.megawebs.com, we store your name, email address and an account identifier so you can sign in on your devices. This data is linked to your account, used only to run the app, and never used for tracking or advertising. You can sign out at any time and delete your account in the app or by writing to us.</p>
