@@ -332,12 +332,14 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
   cursor: pointer;
 }
-.segmented button[aria-checked="true"] {
+.segmented button[aria-checked="true"],
+.segmented button[aria-selected="true"] {
   background: var(--ng-bg-grouped-secondary);
   font-weight: 600;
 }
 @media (prefers-color-scheme: dark) {
-  .segmented button[aria-checked="true"] { background: var(--ng-fill); }
+  .segmented button[aria-checked="true"],
+  .segmented button[aria-selected="true"] { background: var(--ng-fill); }
 }
 
 .device {
@@ -515,30 +517,28 @@ h1, h2, h3, p { margin: 0; }
 /* ConsentBanner: a glass bar fixed at the bottom. */
 .consent-banner {
   position: fixed;
-  left: var(--space-4);
-  right: var(--space-4);
-  bottom: var(--space-4);
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 25;
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--ng-glass-edge);
+  padding: var(--space-2) var(--margin) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--ng-glass-edge);
   background: var(--ng-glass-fill);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: var(--space-3);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
 }
-.consent-banner .actions { display: flex; gap: var(--space-2); }
-.consent-banner .btn { flex: 1; }
+.consent-banner p { flex: 1; min-width: 0; }
+.consent-banner .actions { flex: none; display: flex; gap: var(--space-2); }
+.consent-banner .btn { height: 36px; padding: 0 var(--space-4); font-size: 14px; }
 @media (min-width: 640px) {
-  .consent-banner { flex-direction: row; align-items: center; }
-  .consent-banner p { flex: 1; }
-  .consent-banner .btn { flex: none; }
+  .consent-banner { font-size: 14px; line-height: 20px; }
+  .consent-banner p { flex: 0 1 auto; }
 }
 
 /* Not found */
@@ -573,6 +573,8 @@ h1, h2, h3, p { margin: 0; }
 .feature-split img {
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
   display: block;
   border-radius: var(--radius-md);
   border: 1px solid var(--ng-separator);
@@ -593,6 +595,7 @@ h1, h2, h3, p { margin: 0; }
     grid-template-columns: 1.2fr 0.8fr;
     gap: 40px;
   }
+  .feature-split-flip { grid-template-columns: 0.8fr 1.2fr; }
   .feature-split-flip img { order: 2; }
   .feature-split-flip > div { order: 1; }
 }
@@ -607,23 +610,48 @@ h1, h2, h3, p { margin: 0; }
   gap: 12px;
   align-items: flex-start;
 }
+/* The client tabs size to their labels so every gap is equal. */
+.mcp-panel .segmented {
+  width: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mcp-panel .segmented::-webkit-scrollbar { display: none; }
+.mcp-panel .segmented button { flex: 1 0 auto; padding: 0 var(--space-3); }
+@media (min-width: 640px) {
+  .mcp-panel .segmented button { padding: 0 var(--space-4); }
+}
 .code-box {
   width: 100%;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px;
+  padding: 12px 12px 12px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--ng-separator);
-  background: var(--ng-bg-secondary);
+  background: var(--ng-fill-tertiary);
 }
 .code-box pre {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  overflow-x: auto;
+  padding: 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
   line-height: 20px;
   color: var(--ng-label);
 }
-.copy-btn { flex-shrink: 0; }
+.code-box code { font: inherit; }
+@media (max-width: 639px) {
+  /* Narrow screens: the command gets the full width so URLs stay on one line. */
+  .code-box { flex-direction: column-reverse; align-items: stretch; gap: 4px; padding: 12px 16px; }
+  .code-box pre { flex: none; padding: 0 0 4px; font-size: 12px; overflow-wrap: break-word; }
+  .code-box .copy-btn { align-self: flex-end; }
+  .footer .wrap > span { flex: 1 0 100%; }
+}
+.copy-btn { flex-shrink: 0; height: 36px; padding: 0 var(--space-4); background: var(--ng-bg-grouped-secondary); border: 1px solid var(--ng-separator); }
+.copy-btn:hover { background: var(--ng-bg-system); }
