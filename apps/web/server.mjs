@@ -422,8 +422,9 @@ async function handleMcpRequest(req, res, pathname) {
     return;
   }
 
-  const isAct = body?.method === "tools/call" && body?.params?.name === "act";
-  const timeoutMs = isAct ? 180_000 : 30_000;
+  const tool = body?.method === "tools/call" ? body?.params?.name : null;
+  // These tools can wait for a local model to start and then process a screen image.
+  const timeoutMs = tool === "act" ? 180_000 : (tool === "ask" || tool === "locate") ? 120_000 : 30_000;
   const rpcId = crypto.randomUUID();
 
   const resultPromise = new Promise((resolve) => {

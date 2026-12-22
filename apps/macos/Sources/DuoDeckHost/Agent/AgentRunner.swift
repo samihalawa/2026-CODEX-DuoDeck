@@ -282,7 +282,8 @@ package final class AgentRunner: @unchecked Sendable {
     package func ask(question: String, selection: AgentModelSelection) async throws -> String {
         let shot = try await surface.screenshot()
         let system = "Answer the user's question about this macOS screenshot accurately and concisely."
-        return try await ModelClient.complete(selection: selection, system: system, userPrompt: question, jpegData: shot.jpegData)
+        return try await ModelClient.complete(selection: selection, system: system, userPrompt: question,
+                                               jpegData: shot.jpegData, quickResponse: true)
     }
 
     package func locate(description: String, selection: AgentModelSelection) async throws -> (x: Int, y: Int, width: Int, height: Int, found: Bool) {
@@ -298,7 +299,8 @@ package final class AgentRunner: @unchecked Sendable {
         }
         let normalized = ModelClient.usesNormalized1000Coords(selection)
         let reply = try await ModelClient.complete(selection: selection, system: locateInstructions(selection),
-                                                   userPrompt: "Locate: \(description)", jpegData: shot.jpegData)
+                                                   userPrompt: "Locate: \(description)", jpegData: shot.jpegData,
+                                                   quickResponse: true)
         guard let obj = Self.parseJSONObject(reply), (obj["found"] as? Bool) == true,
               let rawX = (obj["x"] as? NSNumber)?.doubleValue,
               let rawY = (obj["y"] as? NSNumber)?.doubleValue else {

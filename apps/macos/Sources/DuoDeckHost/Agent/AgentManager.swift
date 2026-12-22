@@ -245,7 +245,8 @@ package final class AgentManager: ObservableObject {
                     let instructions = mode == .automatic ? Self.conversationInstructions :
                         "Answer conversationally with text. Do not claim to see or control the Mac."
                     let reply = try await ModelClient.complete(selection: selected, system: instructions,
-                                                               userPrompt: request, jpegData: nil)
+                                                               userPrompt: request, jpegData: nil,
+                                                               quickResponse: mode == .automatic)
                     guard activeRunID == runID, !Task.isCancelled else { return }
                     if mode == .chat || !Self.requestsDesktop(reply) {
                         finish(runID, history: history, session: session, answer: reply, ok: true)

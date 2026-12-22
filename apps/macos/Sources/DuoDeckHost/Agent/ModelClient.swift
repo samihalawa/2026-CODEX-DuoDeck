@@ -56,7 +56,8 @@ package enum ModelClient {
         selection: AgentModelSelection,
         system: String,
         userPrompt: String,
-        jpegData: Data?
+        jpegData: Data?,
+        quickResponse: Bool = false
     ) async throws -> String {
         guard !selection.model.isEmpty else {
             throw ClientError.notConfigured("No AI model selected. Choose one in DuoDeck Host › Assistant.")
@@ -87,6 +88,7 @@ package enum ModelClient {
             apiKey = nil
         }
 
+        try Task.checkCancellation()
         var userContent: Any = userPrompt
         if let jpegData {
             let b64 = jpegData.base64EncodedString()
@@ -96,7 +98,7 @@ package enum ModelClient {
             ]
         }
 
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "model": selection.model,
             "temperature": 0.1,
             "max_tokens": 600,
@@ -105,6 +107,11 @@ package enum ModelClient {
                 ["role": "user", "content": userContent],
             ],
         ]
+
+        if quickResponse, selection.source == .museLocal, selection.model == "glimmer_1_5" {
+            payload["reasoning_effort"] = "low"
+            if jpegData != nil { payload["max_tokens"] = 1024 }
+        }
 
         var req = URLRequest(url: url, timeoutInterval: 90)
         req.httpMethod = "POST"
@@ -132,7 +139,8 @@ package enum ModelClient {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
+              let content = message["content"] as? String,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ClientError.emptyResponse
         }
         return content
