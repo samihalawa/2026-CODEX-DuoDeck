@@ -63,6 +63,26 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(playbook.modelInstructions.contains("sample-secret"))
     }
 
+    func testMCPPlaybookScopeDoesNotExposeOtherProfiles() async throws {
+        let surface = ControlSurface()
+        var configured = AssistantPlaybook()
+        XCTAssertTrue(configured.setCredential(alias: "owner-login", bundleID: "com.example.app", password: "example-secret"))
+        let playbook = configured
+        let server = MCPServer(surface: surface, runner: AgentRunner(surface: surface),
+                               getSelection: { AgentModelSelection() },
+                               getPlaybook: { $0 == "account:owner" ? playbook : nil },
+                               onLog: { _, _, _, _ in }, onAgentEvent: { _ in })
+        let request = try JSONSerialization.data(withJSONObject: [
+            "id": 1, "method": "tools/call", "params": ["name": "get_playbook", "arguments": [:]],
+        ])
+        for scope in [nil, "account:other", "account:owner"] as [String?] {
+            let response = await server.handleJSON(body: request, profileScope: scope)
+            let json = String(decoding: response, as: UTF8.self)
+            XCTAssertFalse(json.contains("example-secret"))
+            XCTAssertEqual(json.contains("owner-login"), scope == "account:owner")
+        }
+    }
+
     func testReadOnlyVisionCoordinatesRemainInScreenshotPixels() {
         XCTAssertEqual(AgentRunner.fullFrameCoordinate(576, modelExtent: 1152, outputExtent: 1568), 784)
         XCTAssertEqual(AgentRunner.fullFrameCoordinate(500, modelExtent: 1000, outputExtent: 1014), 507)

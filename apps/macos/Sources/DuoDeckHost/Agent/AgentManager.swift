@@ -272,7 +272,7 @@ package final class AgentManager: ObservableObject {
     }
 
     private func submit(runID: String, text: String, session: ObjectIdentifier?, mode: ConversationMode) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = playbook.redactingPasswords(in: text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard !runningPrompt else {
             if let session {

@@ -39,12 +39,17 @@ package struct AssistantPlaybook: Codable, Sendable {
 
     package mutating func removeCredential(_ alias: String) { credentials.removeValue(forKey: alias) }
 
+    package func redactingPasswords(in text: String) -> String {
+        var safe = text
+        for (alias, credential) in credentials.sorted(by: { $0.value.password.count > $1.value.password.count }) {
+            safe = safe.replacingOccurrences(of: credential.password, with: "[credential: \(alias)]")
+        }
+        return safe
+    }
+
     /// The configured passwords never go into the model, relay reply, or tool argument.
     package var modelInstructions: String {
-        var safe = instructions
-        for secret in credentials.values.map(\.password).sorted(by: { $0.count > $1.count }) {
-            safe = safe.replacingOccurrences(of: secret, with: "[credential]")
-        }
+        var safe = redactingPasswords(in: instructions)
         let targets = aliases.compactMap { alias in credentials[alias].map { "\(alias) → \($0.bundleID)" } }
         if !targets.isEmpty { safe += "\n\nAvailable secure-field aliases:\n" + targets.joined(separator: "\n") }
         return safe
