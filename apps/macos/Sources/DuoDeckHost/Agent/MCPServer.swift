@@ -186,14 +186,16 @@ package final class MCPServer: @unchecked Sendable {
                 return finish(content: content, isError: !result.succeeded, summary: "visual workflow")
 
             case "ask":
+                let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
                 let question = (args["question"] as? String) ?? ""
-                let answer = try await runner.ask(question: question, selection: await getSelection())
+                let answer = try await runner.ask(question: question, selection: await getSelection(), displayID: displayID)
                 return finish(content: [["type": "text", "text": answer]],
                               isError: false, summary: question.prefix(40).description)
 
             case "locate":
+                let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
                 let desc = (args["description"] as? String) ?? ""
-                let res = try await runner.locate(description: desc, selection: await getSelection())
+                let res = try await runner.locate(description: desc, selection: await getSelection(), displayID: displayID)
                 let json = "{\"found\":\(res.found),\"x\":\(res.x),\"y\":\(res.y),\"width\":\(res.width),\"height\":\(res.height)}"
                 return finish(content: [["type": "text", "text": json]],
                               isError: !res.found, summary: desc.prefix(40).description)
@@ -381,9 +383,11 @@ package final class MCPServer: @unchecked Sendable {
             "instruction": ["type": "string", "description": "Clear goal for the Mac visual agent."],
         ], required: ["instruction"], title: "Run Visual GUI Goal", readOnly: false, destructive: true, idempotent: false, openWorld: true),
         tool("ask", "Answer a question about what is currently visible on the Mac screen.", [
+            "display_id": ["type": "integer", "description": "Optional online display ID from screenshot or screen_info."],
             "question": ["type": "string", "description": "Question about the current screen."],
         ], required: ["question"], title: "Ask About Screen", readOnly: true, destructive: false, idempotent: true, openWorld: false),
         tool("locate", "Locate a UI element on the current Mac screen and return its pixel center (x, y).", [
+            "display_id": ["type": "integer", "description": "Optional online display ID from screenshot or screen_info."],
             "description": ["type": "string", "description": "Visual description of the target element."],
         ], required: ["description"], title: "Locate UI Element", readOnly: true, destructive: false, idempotent: true, openWorld: false),
     ]

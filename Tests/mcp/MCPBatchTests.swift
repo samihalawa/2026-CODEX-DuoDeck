@@ -53,6 +53,13 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(message.contains("sample-private-text"))
     }
 
+    func testReadOnlyVisionCoordinatesRemainInScreenshotPixels() {
+        XCTAssertEqual(AgentRunner.fullFrameCoordinate(576, modelExtent: 1152, outputExtent: 1568), 784)
+        XCTAssertEqual(AgentRunner.fullFrameCoordinate(500, modelExtent: 1000, outputExtent: 1014), 507)
+        XCTAssertEqual(AgentRunner.fullFrameCoordinate(2000, modelExtent: 1152, outputExtent: 1568), 1568)
+        XCTAssertEqual(AgentRunner.fullFrameCoordinate(-1, modelExtent: 1152, outputExtent: 1568), 0)
+    }
+
     func testUnifiedAssistantRequiresAnExactControlRequest() {
         XCTAssertTrue(AgentManager.requestsDesktop("\n<use_mac/>\n"))
         XCTAssertFalse(AgentManager.requestsDesktop("You can use <use_mac/> to control the Mac."))

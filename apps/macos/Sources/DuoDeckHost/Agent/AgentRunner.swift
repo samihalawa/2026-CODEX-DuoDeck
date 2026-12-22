@@ -279,19 +279,24 @@ package final class AgentRunner: @unchecked Sendable {
         return (msg, history, finalShot ?? lastShot, false)
     }
 
-    package func ask(question: String, selection: AgentModelSelection) async throws -> String {
-        let shot = try await surface.screenshot()
-        let system = "Answer the user's question about this macOS screenshot accurately and concisely."
+    package func ask(question: String, selection: AgentModelSelection,
+                     displayID: CGDirectDisplayID? = nil) async throws -> String {
+        let shot = try await surface.screenshot(displayID: displayID)
+        let image = readOnlyModelImage(shot, selection: selection)
+        let system = "Answer using only this macOS screenshot. Transcribe requested text exactly. If it is not visible or readable, say so without guessing."
         return try await ModelClient.complete(selection: selection, system: system, userPrompt: question,
-                                               jpegData: shot.jpegData, quickResponse: true)
+                                               jpegData: image.jpeg, quickResponse: true)
     }
 
-    package func locate(description: String, selection: AgentModelSelection) async throws -> (x: Int, y: Int, width: Int, height: Int, found: Bool) {
-        let shot = try await surface.screenshot()
+    package func locate(description: String, selection: AgentModelSelection,
+                        displayID: CGDirectDisplayID? = nil) async throws
+        -> (x: Int, y: Int, width: Int, height: Int, found: Bool) {
+        let shot = try await surface.screenshot(displayID: displayID)
+        let image = readOnlyModelImage(shot, selection: selection)
         func locateInstructions(_ worker: AgentModelSelection) -> String {
             let coordHint = ModelClient.usesNormalized1000Coords(worker)
                 ? "Use 0..1000 normalized coordinates."
-                : "Use exact pixel coordinates in \(shot.width)x\(shot.height)."
+                : "Use exact pixel coordinates in \(image.width)x\(image.height)."
             return """
             Find the described element in this macOS screenshot. \(coordHint)
             Respond with STRICT JSON ONLY: {"found":true,"x":N,"y":N} or {"found":false}.
@@ -299,16 +304,31 @@ package final class AgentRunner: @unchecked Sendable {
         }
         let normalized = ModelClient.usesNormalized1000Coords(selection)
         let reply = try await ModelClient.complete(selection: selection, system: locateInstructions(selection),
-                                                   userPrompt: "Locate: \(description)", jpegData: shot.jpegData,
+                                                   userPrompt: "Locate: \(description)", jpegData: image.jpeg,
                                                    quickResponse: true)
         guard let obj = Self.parseJSONObject(reply), (obj["found"] as? Bool) == true,
               let rawX = (obj["x"] as? NSNumber)?.doubleValue,
               let rawY = (obj["y"] as? NSNumber)?.doubleValue else {
             return (0, 0, shot.width, shot.height, false)
         }
-        let x = normalized ? Int((rawX / 1000.0 * Double(shot.width)).rounded()) : Int(rawX.rounded())
-        let y = normalized ? Int((rawY / 1000.0 * Double(shot.height)).rounded()) : Int(rawY.rounded())
-        return (max(0, min(x, shot.width)), max(0, min(y, shot.height)), shot.width, shot.height, true)
+        let x = Self.fullFrameCoordinate(rawX, modelExtent: normalized ? 1000 : image.width, outputExtent: shot.width)
+        let y = Self.fullFrameCoordinate(rawY, modelExtent: normalized ? 1000 : image.height, outputExtent: shot.height)
+        return (x, y, shot.width, shot.height, true)
+    }
+
+    package static func fullFrameCoordinate(_ coordinate: Double, modelExtent: Int, outputExtent: Int) -> Int {
+        guard coordinate.isFinite, modelExtent > 0 else { return 0 }
+        let fraction = min(max(coordinate / Double(modelExtent), 0), 1)
+        return Int((fraction * Double(outputExtent)).rounded())
+    }
+
+    private func readOnlyModelImage(_ shot: ControlSurface.Screenshot, selection: AgentModelSelection)
+        -> (jpeg: Data, width: Int, height: Int) {
+        guard selection.source == .museLocal, selection.model == "glimmer_1_5" else {
+            return (shot.jpegData, shot.width, shot.height)
+        }
+        // Keep enough resolution for text while reducing the number of vision patches.
+        return shot.modelImage(maxSide: 1152)
     }
 
     static func parseJSONObject(_ raw: String) -> [String: Any]? {

@@ -18,6 +18,20 @@ package final class ControlSurface: @unchecked Sendable {
         package let height: Int
         package let displayID: CGDirectDisplayID
         package let displayBounds: CGRect
+
+        /// Downsample the captured frame without changing the input geometry stored by the Host.
+        func modelImage(maxSide: Int) -> (jpeg: Data, width: Int, height: Int) {
+            guard max(width, height) > maxSide,
+                  let source = CGImageSourceCreateWithData(jpegData as CFData, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: maxSide,
+                  ] as CFDictionary),
+                  let jpeg = ControlSurface.encodeJPEG(image, quality: 0.85) else {
+                return (jpegData, width, height)
+            }
+            return (jpeg, image.width, image.height)
+        }
     }
 
     package struct ScreenGeometry: Sendable {
@@ -41,6 +55,7 @@ package final class ControlSurface: @unchecked Sendable {
     package enum SurfaceError: LocalizedError {
         case locked(String)
         case noDisplay
+        case displayUnavailable(CGDirectDisplayID)
         case captureFailed(String)
         case invalidKeys(String)
 
@@ -48,6 +63,7 @@ package final class ControlSurface: @unchecked Sendable {
             switch self {
             case .locked(let msg): return msg
             case .noDisplay: return "No online display is available to capture."
+            case .displayUnavailable(let id): return "Display \(id) is unavailable. Use screen_info to choose an online display."
             case .captureFailed(let msg): return "Screen capture failed: \(msg)"
             case .invalidKeys(let msg): return "Invalid key chord: \(msg)"
             }
@@ -99,7 +115,10 @@ package final class ControlSurface: @unchecked Sendable {
 
         let chosen: SCDisplay
         let reading = SessionLock.shared.gate.reading
-        if let requestedID, let match = content.displays.first(where: { $0.displayID == requestedID }) {
+        if let requestedID {
+            guard let match = content.displays.first(where: { $0.displayID == requestedID }) else {
+                throw SurfaceError.displayUnavailable(requestedID)
+            }
             chosen = match
         } else if reading == .screenLocked {
             let infos = content.displays.map {

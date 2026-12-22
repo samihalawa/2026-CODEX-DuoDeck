@@ -225,9 +225,11 @@ const STATIC_MCP_TOOLS = [
     instruction: { type: "string", description: "Clear goal for the Mac visual agent." },
   }, ["instruction"], "Run Visual GUI Goal", false, true, false, true),
   makeTool("ask", "Answer a question about what is currently visible on the Mac screen.", {
+    display_id: { type: "integer", description: "Optional online display ID from screenshot or screen_info." },
     question: { type: "string", description: "Question about the current screen." },
   }, ["question"], "Ask About Screen", true, false, true, false),
   makeTool("locate", "Locate a UI element on the current Mac screen and return its pixel center (x, y).", {
+    display_id: { type: "integer", description: "Optional online display ID from screenshot or screen_info." },
     description: { type: "string", description: "Visual description of the target element." },
   }, ["description"], "Locate UI Element", true, false, true, false),
 ];
