@@ -108,7 +108,13 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   const desktop = liveBody.result.tools.find(tool => tool.name === "open_desktop");
   assert.equal(desktop._meta["openai/outputTemplate"], desktop._meta.ui.resourceUri);
   assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_frame")._meta.ui.visibility, ["app"]);
-  assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_stream")._meta.ui.visibility, ["app"]);
+  for (const name of ["desktop_frame", "desktop_stream"]) {
+    const viewerTool = liveBody.result.tools.find(tool => tool.name === name);
+    assert.deepEqual(viewerTool._meta.ui.visibility, ["app"]);
+    assert.equal(viewerTool._meta["openai/widgetAccessible"], true);
+    assert.equal(viewerTool._meta["openai/visibility"], "private");
+    assert.equal(viewerTool.outputSchema.type, "object");
+  }
   async function rpc(method, params) {
     const response = await fetch(origin + "/mcp/" + token, {
       method: "POST",
