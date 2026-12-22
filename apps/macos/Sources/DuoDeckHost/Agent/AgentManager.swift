@@ -47,6 +47,34 @@ package final class AgentManager: ObservableObject {
         }
     }
     @Published package private(set) var mcpToken: String = ""
+    @Published package private(set) var playbookScope = AssistantPlaybook.localScope
+    @Published package private(set) var playbook = AssistantPlaybook()
+    private static let privateTokenScopeKey = "agent.privateMCPPlaybookScope"
+
+    package func usePlaybookAccount(_ id: String?) {
+        let scope = id.map { "account:" + $0 } ?? AssistantPlaybook.localScope
+        guard scope != playbookScope else { return }
+        stopActiveRun()
+        newChat()
+        remoteConversations.removeAll()
+        playbookScope = scope
+        playbook = AssistantPlaybook.load(scope: scope)
+    }
+
+    package func savePlaybook(_ profile: AssistantPlaybook) throws {
+        try profile.save(scope: playbookScope)
+        playbook = profile
+        if UserDefaults.standard.string(forKey: Self.privateTokenScopeKey) == nil {
+            UserDefaults.standard.set(playbookScope, forKey: Self.privateTokenScopeKey)
+        }
+    }
+
+    private func profile(for requestScope: String?) -> AssistantPlaybook? {
+        let scope = requestScope ?? UserDefaults.standard.string(forKey: Self.privateTokenScopeKey)
+        guard scope == playbookScope else { return nil }
+        return playbook
+    }
+
     private var oauthToken: String = ""
     @Published package var relayStatus: RelayLink.Status = .disabled
     @Published package var sources: [AgentModelSourceInfo] = []
@@ -100,6 +128,7 @@ package final class AgentManager: ObservableObject {
             AgentKeychain.save(loadedToken, for: .mcpToken)
         }
         self.mcpToken = loadedToken
+        self.playbook = AssistantPlaybook.load(scope: AssistantPlaybook.localScope)
         self.openRouterKeyDraft = AgentKeychain.load(.openRouterKey) ?? ""
         self.customKeyDraft = AgentKeychain.load(.customKey) ?? ""
 
@@ -110,6 +139,7 @@ package final class AgentManager: ObservableObject {
             surface: surface,
             runner: runner,
             getSelection: { await AgentManager.shared.selection },
+            getPlaybook: { await AgentManager.shared.profile(for: $0) },
             onLog: { source, tool, summary, ok in
                 Task { @MainActor in AgentManager.shared.appendLog(source: source, tool: tool, summary: summary, ok: ok) }
             },
@@ -117,7 +147,7 @@ package final class AgentManager: ObservableObject {
         )
         self.mcpServer = server
         let hostID = Host.current().localizedName ?? "mac"
-        self.relayLink = RelayLink(server: server, hostID: hostID)
+        self.relayLink = RelayLink(server: server, hostID: hostID, currentScope: { await AgentManager.shared.playbookScope })
 
         surface.allowAtLockScreen = { savedLock }
         relayLink.onStatusChange = { [weak self] status in
@@ -146,6 +176,7 @@ package final class AgentManager: ObservableObject {
     }
 
     package func rotateToken() {
+        UserDefaults.standard.set(playbookScope, forKey: Self.privateTokenScopeKey)
         let next = AgentKeychain.generateToken()
         AgentKeychain.save(next, for: .mcpToken)
         mcpToken = next
@@ -262,6 +293,8 @@ package final class AgentManager: ObservableObject {
         if shared { liveEvents.removeAll() }
         store(history, session: session, shared: shared)
         let selected = selection
+        let profileScope = playbookScope
+        let requestPlaybook = playbook
         let previous = activeConversation
         appendLog(source: "app", tool: "assistant", summary: "Started", ok: true)
         activeConversation = Task { [weak self] in
@@ -308,7 +341,12 @@ package final class AgentManager: ObservableObject {
                            answer: "Sent Empty Trash to Finder. If Finder displays a confirmation, review it on the Mac before emptying.", ok: true)
                     return
                 }
-                let result = await runner.act(runID: runID, instruction: request, selection: selected) { [weak self] event in
+                let result = await runner.act(runID: runID, instruction: request, selection: selected,
+                                              playbook: requestPlaybook.modelInstructions,
+                                              fillCredential: { [weak self] alias in
+                        guard let self, await self.playbookScope == profileScope else { throw AssistantPlaybook.Failure.noCredential }
+                        try await requestPlaybook.fill(alias, on: self.surface)
+                    }) { [weak self] event in
                     guard event.kind != "done", event.kind != "error" else { return }
                     Task { @MainActor in
                         guard self?.activeRunID == runID else { return }

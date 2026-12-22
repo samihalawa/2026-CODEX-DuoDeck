@@ -108,7 +108,7 @@ package final class ControlSurface: @unchecked Sendable {
         }
     }
 
-    package func screenshot(displayID requestedID: CGDirectDisplayID? = nil) async throws -> Screenshot {
+    package func screenshot(displayID requestedID: CGDirectDisplayID? = nil, updateGeometry: Bool = true) async throws -> Screenshot {
         try checkAllowed()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard !content.displays.isEmpty else { throw SurfaceError.noDisplay }
@@ -160,7 +160,7 @@ package final class ControlSurface: @unchecked Sendable {
         }
 
         let geo = ScreenGeometry(width: cgImage.width, height: cgImage.height, displayID: chosen.displayID, displayBounds: bounds)
-        geometryLock.withLock { $0 = geo }
+        if updateGeometry { geometryLock.withLock { $0 = geo } }
 
         return Screenshot(
             jpegData: jpeg,
@@ -297,6 +297,34 @@ package final class ControlSurface: @unchecked Sendable {
         var subrole: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success
             && (subrole as? String) == kAXSecureTextFieldSubrole
+    }
+
+    /// Revalidate the secure field and pin input to the approved process before every event.
+    func typeCredential(_ value: String, bundleID: String) async throws {
+        try checkAllowed()
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID else {
+            throw AssistantPlaybook.Failure.wrongTarget
+        }
+        let pid = app.processIdentifier
+        for character in value {
+            try Task.checkCancellation()
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  matchesInputTarget(bundleID: bundleID, secureField: true) else {
+                throw AssistantPlaybook.Failure.wrongTarget
+            }
+            if character.isASCII, character.isNumber {
+                try await pressKeys(String(character), targetPID: pid)
+            } else {
+                var units = Array(String(character).utf16)
+                for keyDown in [true, false] {
+                    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown) else {
+                        throw AssistantPlaybook.Failure.wrongTarget
+                    }
+                    event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
+                    event.postToPid(pid)
+                }
+            }
+        }
     }
 
     /// Posts Unicode keyboard events for applications that accept synthetic text.

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import StreamProtocol
 
 /// Maintains an outbound WebSocket from DuoDeck Host to the public relay (`wss://duodeck.megawebs.com/relay/host`),
 /// so external MCP clients hit `https://duodeck.megawebs.com/mcp/<token>` with zero localhost/port-forwarding setup.
@@ -36,12 +37,15 @@ package final class RelayLink: @unchecked Sendable {
     private var tokenHash: String = ""
     private var oauthToken: String = ""
     private var hostID: String
+    private let currentScope: @Sendable () async -> String
+    private let accountVerifier = RelayAccountVerifier()
 
     package var onStatusChange: (@Sendable (Status) -> Void)?
 
-    package init(server: MCPServer, hostID: String) {
+    package init(server: MCPServer, hostID: String, currentScope: @escaping @Sendable () async -> String) {
         self.server = server
         self.hostID = hostID
+        self.currentScope = currentScope
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 30
         cfg.waitsForConnectivity = true
@@ -193,14 +197,22 @@ package final class RelayLink: @unchecked Sendable {
         let expected = self.token
         lock.unlock()
 
-        // Host verifies token again in constant time — never trusts the relay blindly.
-        guard AgentKeychain.constantTimeEqual(presentedToken, expected) else {
-            sendResult(id: rpcID, bodyData: Data("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"Unauthorized\"}}".utf8), on: ws)
-            return
+        let scope: String?
+        if AgentKeychain.constantTimeEqual(presentedToken, expected) {
+            scope = nil
+        } else {
+            let active = await currentScope()
+            guard active != AssistantPlaybook.localScope,
+                  let verified = await accountVerifier.scope(token: presentedToken),
+                  verified == active, await currentScope() == active, isCurrent(ws) else {
+                sendResult(id: rpcID, bodyData: Data("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"Unauthorized\"}}".utf8), on: ws)
+                return
+            }
+            scope = verified
         }
-
+        guard isCurrent(ws) else { return }
         let bodyData = (try? JSONSerialization.data(withJSONObject: bodyDict)) ?? Data()
-        let responseData = await server.handleJSON(body: bodyData)
+        let responseData = await server.handleJSON(body: bodyData, profileScope: scope)
         sendResult(id: rpcID, bodyData: responseData, on: ws)
     }
 
@@ -240,5 +252,21 @@ package final class RelayLink: @unchecked Sendable {
             guard !Task.isCancelled else { return }
             self?.connect()
         }
+    }
+}
+
+
+/// Cache only the most recent validated bearer briefly to avoid one auth round trip per UI action.
+private actor RelayAccountVerifier {
+    private var cached: (hash: String, scope: String, expires: Date)?
+
+    func scope(token: String) async -> String? {
+        let hash = AgentKeychain.sha256Hex(token)
+        if let cached, cached.hash == hash, cached.expires > Date() { return cached.scope }
+        guard let me = try? await MegawebsAuthClient.fetchMe(token: token),
+              me.authenticated, let user = me.user else { return nil }
+        let scope = "account:" + user.id
+        cached = (hash, scope, Date().addingTimeInterval(60))
+        return scope
     }
 }

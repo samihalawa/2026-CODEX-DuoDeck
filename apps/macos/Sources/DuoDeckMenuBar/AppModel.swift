@@ -34,7 +34,9 @@ final class AppModel {
     private(set) var requirePairingProblem: RequirePairingProblem?
 
     /// Unified Megawebs Account state (auth.megawebs.com) — synced automatically from iPhone or via Sign In.
-    private(set) var account: MegawebsAccountState?
+    private(set) var account: MegawebsAccountState? {
+        didSet { AgentManager.shared.usePlaybookAccount(account?.user.id) }
+    }
     private(set) var accountDevices: [MegawebsDevice] = []
     private(set) var authWorking = false
     private(set) var authDeleting = false

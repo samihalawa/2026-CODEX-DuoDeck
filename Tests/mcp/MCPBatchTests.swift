@@ -53,6 +53,16 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(message.contains("sample-private-text"))
     }
 
+    func testPlaybookExposesAliasWithoutCredential() {
+        var playbook = AssistantPlaybook()
+        playbook.instructions = "Use sample-secret when testing."
+        XCTAssertTrue(playbook.setCredential(alias: "test-login", bundleID: "com.example.app", password: "sample-secret"))
+        XCTAssertFalse(playbook.setCredential(alias: "bad alias", bundleID: "com.example.app", password: "sample-secret"))
+        XCTAssertTrue(playbook.modelInstructions.contains("test-login"))
+        XCTAssertTrue(playbook.modelInstructions.contains("com.example.app"))
+        XCTAssertFalse(playbook.modelInstructions.contains("sample-secret"))
+    }
+
     func testReadOnlyVisionCoordinatesRemainInScreenshotPixels() {
         XCTAssertEqual(AgentRunner.fullFrameCoordinate(576, modelExtent: 1152, outputExtent: 1568), 784)
         XCTAssertEqual(AgentRunner.fullFrameCoordinate(500, modelExtent: 1000, outputExtent: 1014), 507)

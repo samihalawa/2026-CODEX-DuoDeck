@@ -532,6 +532,8 @@ struct AssistantPane: View {
                 }
             }
 
+            AssistantPlaybookSection(agent: agent)
+
             Section("AI Model") {
                 Picker("Source", selection: $agent.selection.source) {
                     ForEach(AgentModelSourceID.allCases) { id in
@@ -663,6 +665,87 @@ struct AssistantPane: View {
         copiedLabel = tag
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             if copiedLabel == tag { copiedLabel = nil }
+        }
+    }
+}
+
+
+/// The password editor writes straight to the current account’s local Keychain profile.
+private struct AssistantPlaybookSection: View {
+    @ObservedObject var agent: AgentManager
+    @State private var draft = AssistantPlaybook()
+    @State private var alias = ""
+    @State private var bundleID = ""
+    @State private var password = ""
+    @State private var message = ""
+    @State private var editingScope = ""
+
+    var body: some View {
+        Section("Assistant Playbook") {
+            Text("Save procedures, preferences, and credential aliases for the current DuoDeck profile.")
+                .foregroundStyle(.secondary)
+            TextEditor(text: $draft.instructions)
+                .font(.body.monospaced())
+                .frame(minHeight: 160)
+                .accessibilityLabel("Playbook instructions")
+            Button("Save Playbook") { save(draft) }
+                .disabled(editingScope != agent.playbookScope || draft.instructions.utf8.count > 24_000)
+            ForEach(draft.aliases, id: \.self) { name in
+                LabeledContent(name) {
+                    HStack {
+                        Text(draft.credentials[name]?.bundleID ?? "")
+                        Button("Remove", role: .destructive) {
+                            var next = agent.playbook
+                            next.removeCredential(name)
+                            save(next, preserveInstructions: true)
+                        }
+                    }
+                }
+            }
+            TextField("Credential alias", text: $alias, prompt: Text("mac-admin"))
+            TextField("Approved app bundle ID", text: $bundleID, prompt: Text("com.apple.SecurityAgent"))
+            SecureField("Password", text: $password)
+            Button("Save Credential") {
+                var next = agent.playbook
+                let target = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+                let name = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard next.setCredential(alias: name, bundleID: target, password: password) else {
+                    message = "Enter an alias, app bundle ID, and password."
+                    return
+                }
+                if save(next, preserveInstructions: true) {
+                    password = ""
+                    alias = ""
+                    bundleID = ""
+                    message = "Credential saved to Keychain."
+                }
+            }
+            .disabled(editingScope != agent.playbookScope || password.isEmpty)
+            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        }
+        .task(id: agent.playbookScope) {
+            editingScope = agent.playbookScope
+            draft = agent.playbook
+            password = ""
+            alias = ""
+            bundleID = ""
+            message = ""
+        }
+    }
+
+    @discardableResult
+    private func save(_ profile: AssistantPlaybook, preserveInstructions: Bool = false) -> Bool {
+        guard editingScope == agent.playbookScope else { return false }
+        do {
+            try agent.savePlaybook(profile)
+            let instructions = draft.instructions
+            draft = profile
+            if preserveInstructions { draft.instructions = instructions }
+            message = "Saved for this profile."
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
         }
     }
 }

@@ -102,6 +102,8 @@ package final class AgentRunner: @unchecked Sendable {
         runID: String = UUID().uuidString,
         instruction: String,
         selection: AgentModelSelection,
+        playbook: String = "",
+        fillCredential: (@Sendable (String) async throws -> Void)? = nil,
         onEvent: @escaping @Sendable (AgentStepEvent) -> Void
     ) async -> (summary: String, steps: [String], finalScreenshot: ControlSurface.Screenshot?, succeeded: Bool) {
         guard !Task.isCancelled, beginRun(runID) else {
@@ -125,10 +127,13 @@ package final class AgentRunner: @unchecked Sendable {
             - {"thought":"...","action":"drag","x":N,"y":N,"to_x":N,"to_y":N}
             - {"thought":"...","action":"scroll","x":N,"y":N,"dx":N,"dy":N}
             - {"thought":"...","action":"type","text":"..."}
+            - {"thought":"...","action":"fill_credential","alias":"approved-playbook-alias"}
             - {"thought":"...","action":"keys","keys":"cmd+space"}
             - {"thought":"...","action":"wait","seconds":1}
             - {"thought":"...","action":"done","answer":"short summary of what was achieved"}
             - {"thought":"...","action":"fail","answer":"why it could not be done"}
+            When the user authorizes an authentication task, use the configured credential alias at the matching secure field. Do not copy passwords into thoughts or replies. Account playbook instructions:
+            \(playbook)
             Never echo passwords in thoughts or answers. Use visible controls or a shortcut you know applies to the foreground app.
             Never guess a shortcut or open Help when the task does not ask for Help. If a click or shortcut opens an unrelated surface,
             recover once using a visible control, then stop if the target is still unavailable. For read-only requests, answer with done
@@ -241,6 +246,10 @@ package final class AgentRunner: @unchecked Sendable {
                     onEvent(AgentStepEvent(runID: runID, kind: "tool", text: label))
                     try await surface.scroll(x: x, y: y, dx: dx, dy: dy)
                     history.append("Step \(step): \(label)")
+                case "fill_credential":
+                    guard let fillCredential else { throw AssistantPlaybook.Failure.noCredential }
+                    try await fillCredential((action["alias"] as? String) ?? "")
+                    history.append("Step \(step): Filled an approved secure field")
                 case "type":
                     let text = (action["text"] as? String) ?? ""
                     let label = maskSecret ? "Type \(text.count) characters" : "Type \"\(text.prefix(40))\""

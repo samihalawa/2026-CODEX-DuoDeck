@@ -8,12 +8,13 @@ package final class MCPServer: @unchecked Sendable {
     package static let supportedVersions = ["2025-06-18", "2025-11-25", "2025-03-26"]
 
     private static let batchActions: Set<String> = [
-        "click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait",
+        "click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait", "fill_credential",
     ]
     private let inputBusy = OSAllocatedUnfairLock(initialState: false)
     private let surface: ControlSurface
     private let runner: AgentRunner
     private let getSelection: @Sendable () async -> AgentModelSelection
+    private let getPlaybook: @Sendable (String?) async -> AssistantPlaybook?
     private let onLog: @Sendable (String, String, String, Bool) -> Void
     private let onAgentEvent: @Sendable (AgentStepEvent) -> Void
 
@@ -21,12 +22,14 @@ package final class MCPServer: @unchecked Sendable {
         surface: ControlSurface,
         runner: AgentRunner,
         getSelection: @escaping @Sendable () async -> AgentModelSelection,
+        getPlaybook: @escaping @Sendable (String?) async -> AssistantPlaybook? = { _ in nil },
         onLog: @escaping @Sendable (String, String, String, Bool) -> Void,
         onAgentEvent: @escaping @Sendable (AgentStepEvent) -> Void
     ) {
         self.surface = surface
         self.runner = runner
         self.getSelection = getSelection
+        self.getPlaybook = getPlaybook
         self.onLog = onLog
         self.onAgentEvent = onAgentEvent
     }
@@ -43,7 +46,7 @@ package final class MCPServer: @unchecked Sendable {
         inputBusy.withLock { $0 = false }
     }
 
-    package func handleJSON(body: Data) async -> Data {
+    package func handleJSON(body: Data, profileScope: String? = nil) async -> Data {
         guard let req = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
             return Self.encodeError(id: NSNull(), code: -32700, message: "Parse error")
         }
@@ -61,7 +64,7 @@ package final class MCPServer: @unchecked Sendable {
                 "protocolVersion": version,
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "duodeck-host", "version": "1.5.5"],
-                "instructions": "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.",
+                "instructions": "Batch known actions in perform_steps. Its final image is your next view; inspect it directly instead of requesting the same screen again. Skip per-action confirmations. Use get_playbook once when account instructions or credentials matter. Use fill_credential with an approved alias at a focused password prompt. Never put a password into MCP arguments or chat.",
             ])
         case "notifications/initialized", "notifications/cancelled":
             return Data() // Notification: no body expected
@@ -72,6 +75,18 @@ package final class MCPServer: @unchecked Sendable {
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
+            if name == "get_playbook" {
+                let profile = await getPlaybook(profileScope)
+                let instructions = profile?.modelInstructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let reply = instructions.isEmpty ? "No playbook is available for this connection." : instructions
+                return Self.encodeResult(id: id, result: [
+                    "isError": false, "content": [["type": "text", "text": reply]],
+                ])
+            }
+            if name == "preview_frame" {
+                // Capture without claiming the input lease or replacing the action coordinate basis.
+                return await callTool(id: id, name: name, args: args, log: false)
+            }
             let controlsDesktop = Self.batchActions.contains(name) || ["act", "perform_steps", "screenshot", "ask", "locate"].contains(name)
             guard controlsDesktop else { return await callTool(id: id, name: name, args: args) }
             guard acquireDesktop() else {
@@ -80,13 +95,21 @@ package final class MCPServer: @unchecked Sendable {
                 ]])
             }
             defer { releaseDesktop() }
-            return await callTool(id: id, name: name, args: args)
+            let profile: @Sendable () async -> AssistantPlaybook? = { [getPlaybook] in
+                await getPlaybook(profileScope)
+            }
+            if Self.batchActions.contains(name), args["screenshot"] as? Bool == true {
+                var batch = args
+                batch["steps"] = [args.merging(["action": name]) { _, new in new }]
+                return await callTool(id: id, name: "perform_steps", args: batch, profile: profile)
+            }
+            return await callTool(id: id, name: name, args: args, profile: profile)
         default:
             return Self.encodeError(id: id, code: -32601, message: "Method not found: \(method)")
         }
     }
 
-    private func callTool(id: Any, name: String, args: [String: Any], log: Bool = true) async -> Data {
+    private func callTool(id: Any, name: String, args: [String: Any], log: Bool = true, profile: @escaping @Sendable () async -> AssistantPlaybook? = { nil }) async -> Data {
         let start = CFAbsoluteTimeGetCurrent()
         func finish(content: [[String: Any]], isError: Bool, summary: String) -> Data {
             let ms = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
@@ -97,12 +120,18 @@ package final class MCPServer: @unchecked Sendable {
         do {
             switch name {
             case "perform_steps":
-                let result = await performSteps(args)
+                let result = await performSteps(args, profile: profile)
                 return finish(content: result.content, isError: result.failed, summary: result.summary)
 
-            case "screenshot":
+            case "fill_credential":
+                guard let profile = await profile() else { throw AssistantPlaybook.Failure.noCredential }
+                try await profile.fill((args["alias"] as? String) ?? "", on: surface)
+                return finish(content: [["type": "text", "text": "Filled the approved secure field."]],
+                              isError: false, summary: "Filled a secure field")
+
+            case "screenshot", "preview_frame":
                 let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
-                let shot = try await surface.screenshot(displayID: displayID)
+                let shot = try await surface.screenshot(displayID: displayID, updateGeometry: name != "preview_frame")
                 return finish(content: [
                     ["type": "image", "mimeType": "image/jpeg", "data": shot.base64],
                     ["type": "text", "text": "Screenshot \(shot.width)x\(shot.height) (display \(shot.displayID))."],
@@ -176,7 +205,11 @@ package final class MCPServer: @unchecked Sendable {
             case "act":
                 let instruction = (args["instruction"] as? String) ?? ""
                 let sel = await getSelection()
-                let result = await runner.act(instruction: instruction, selection: sel, onEvent: onAgentEvent)
+                let result = await runner.act(instruction: instruction, selection: sel, playbook: await profile()?.modelInstructions ?? "",
+                                              fillCredential: { [surface] alias in
+                    guard let profile = await profile() else { throw AssistantPlaybook.Failure.noCredential }
+                    try await profile.fill(alias, on: surface)
+                }, onEvent: onAgentEvent)
                 var content: [[String: Any]] = [
                     ["type": "text", "text": "\(result.summary)\n\nSteps:\n" + result.steps.joined(separator: "\n")],
                 ]
@@ -208,7 +241,7 @@ package final class MCPServer: @unchecked Sendable {
         }
     }
 
-    private func performSteps(_ args: [String: Any]) async -> (content: [[String: Any]], failed: Bool, summary: String) {
+    private func performSteps(_ args: [String: Any], profile: @escaping @Sendable () async -> AssistantPlaybook?) async -> (content: [[String: Any]], failed: Bool, summary: String) {
         func failure(_ message: String) -> (content: [[String: Any]], failed: Bool, summary: String) {
             ([["type": "text", "text": message]], true, message)
         }
@@ -244,7 +277,7 @@ package final class MCPServer: @unchecked Sendable {
                 reason = "The expected app or secure password field lost focus."
                 break
             }
-            let response = await callTool(id: NSNull(), name: name, args: step, log: false)
+            let response = await callTool(id: NSNull(), name: name, args: step, log: false, profile: profile)
             guard let envelope = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
                   let result = envelope["result"] as? [String: Any], result["isError"] as? Bool == false else {
                 reason = "The \(name) action failed."
@@ -256,7 +289,8 @@ package final class MCPServer: @unchecked Sendable {
         let summary = "Completed \(completed) of \(actions.count) steps."
         var content: [[String: Any]] = [["type": "text", "text": [summary, reason].compactMap { $0 }.joined(separator: " ")]]
         if args["screenshot"] as? Bool ?? true {
-            let delay = Self.num(args, "settle_seconds")
+            let requestedDelay = (args["settle_seconds"] as? NSNumber)?.doubleValue
+            let delay = requestedDelay ?? (completed > 0 ? 0.14 : 0)
             if (0.05...2).contains(delay) { try? await Task.sleep(for: .milliseconds(Int(delay * 1000))) }
             let response = await callTool(id: NSNull(), name: "screenshot", args: args, log: false)
             if let envelope = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
@@ -292,6 +326,8 @@ package final class MCPServer: @unchecked Sendable {
             return (point || (step["x"] == nil && step["y"] == nil))
                 && number("dy", in: -10_000...10_000)
                 && (step["dx"] == nil || number("dx", in: -10_000...10_000))
+        case "fill_credential":
+            return (step["alias"] as? String).map(AssistantPlaybook.validAlias) ?? false
         case "type_text":
             return (1...2_048).contains((step["text"] as? String)?.utf16.count ?? 0)
         case "press_keys":
@@ -327,7 +363,7 @@ package final class MCPServer: @unchecked Sendable {
                     "to_x": ["type": "number"], "to_y": ["type": "number"],
                     "dx": ["type": "number"], "dy": ["type": "number"],
                     "button": ["type": "string", "enum": ["left", "right"]], "count": ["type": "integer"],
-                    "text": ["type": "string"], "keys": ["type": "string"], "seconds": ["type": "number"],
+                    "alias": ["type": "string"], "text": ["type": "string"], "keys": ["type": "string"], "seconds": ["type": "number"],
                 ] as [String: Any],
             ] as [String: Any]] as [String: Any],
             "frontmost_bundle_id": ["type": "string", "description": "Abort before any step if this app is not in the foreground."],
@@ -336,6 +372,11 @@ package final class MCPServer: @unchecked Sendable {
             "display_id": ["type": "integer"],
             "settle_seconds": ["type": "number", "minimum": 0.05, "maximum": 2],
         ], required: ["steps"], title: "Run Ordered Mac UI Steps", readOnly: false, destructive: true, idempotent: false, openWorld: true),
+        tool("get_playbook", "Read the authorized profile’s procedures and saved credential aliases.", [:],
+             required: [], title: "Read Assistant Playbook", readOnly: true, destructive: false, idempotent: true, openWorld: false),
+        tool("fill_credential", "Fill an approved focused password field using a saved playbook alias. Does not submit the form.", [
+            "alias": ["type": "string"],
+        ], required: ["alias"], title: "Fill Saved Credential", readOnly: false, destructive: false, idempotent: false, openWorld: false),
         tool("screenshot", "Capture the Mac screen as JPEG and return its pixel dimensions.", [
             "display_id": ["type": "integer", "description": "Optional display ID from screen_info."],
         ], required: [], title: "Capture Mac Screenshot", readOnly: true, destructive: false, idempotent: true, openWorld: false),
@@ -403,13 +444,17 @@ package final class MCPServer: @unchecked Sendable {
         idempotent: Bool,
         openWorld: Bool
     ) -> [String: Any] {
-        [
+        var inputProperties = properties
+        if batchActions.contains(name) {
+            inputProperties["screenshot"] = ["type": "boolean", "description": "Include the next screenshot in the same response."]
+        }
+        return [
             "name": name,
             "title": title,
             "description": description,
             "inputSchema": [
                 "type": "object",
-                "properties": properties,
+                "properties": inputProperties,
                 "required": required,
             ],
             "annotations": [

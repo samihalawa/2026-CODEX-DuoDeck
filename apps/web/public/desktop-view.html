@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DuoDeck Desktop</title>
+<style>
+:root { color-scheme: light dark; font: 14px system-ui, sans-serif }
+body { margin: 0 }
+header { display: flex; align-items: center; gap: .75rem; padding: .5rem }
+output { flex: 1; opacity: .8 }
+img { display: block; width: 100%; max-height: 75vh; object-fit: contain; background: #222 }
+img[hidden] { display: none }
+</style>
+<header><strong>DuoDeck Desktop</strong><output aria-live="polite">Connecting…</output><button type="button">Pause</button></header>
+<img hidden alt="Current Mac desktop">
+<script>
+"use strict";
+const frame = document.querySelector("img");
+const status = document.querySelector("output");
+const toggle = document.querySelector("button");
+let sequence = 0, pending, timer, playing = true, connected = false, disposed = false;
+function send(message) {
+  parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+}
+function schedule(delay = 2000) {
+  clearTimeout(timer);
+  if (!connected || !playing || disposed || document.hidden) return;
+  timer = setTimeout(() => {
+    pending = ++sequence;
+    send({ id: pending, method: "tools/call", params: { name: "desktop_frame", arguments: {} } });
+    timer = setTimeout(() => { pending = undefined; status.textContent = "Waiting for Mac…"; schedule(4000); }, 12000);
+  }, delay);
+}
+addEventListener("message", ({ source, data }) => {
+  if (source !== parent || !data || data.jsonrpc !== "2.0") return;
+  if (data.method === "ui/resource-teardown") {
+    disposed = true;
+    clearTimeout(timer);
+    frame.removeAttribute("src");
+    if (data.id != null) send({ id: data.id, result: {} });
+    return;
+  }
+  if (data.id !== pending || pending == null) return;
+  const id = pending;
+  pending = undefined;
+  clearTimeout(timer);
+  if (id === 1) {
+    if (data.error || !data.result) { status.textContent = "This client did not open the desktop view."; return; }
+    connected = true;
+    send({ method: "ui/notifications/initialized" });
+    schedule(0);
+    return;
+  }
+  const content = data.result?.content?.find(item => item.type === "image" && item.mimeType === "image/jpeg");
+  if (content && typeof content.data === "string" && content.data.length <= 4000000) {
+    frame.src = "data:image/jpeg;base64," + content.data;
+    frame.hidden = false;
+    status.textContent = playing ? "Live preview" : "Paused";
+  } else {
+    status.textContent = "Waiting for Mac…";
+  }
+  schedule(content ? 2000 : 4000);
+});
+toggle.addEventListener("click", () => {
+  playing = !playing;
+  toggle.textContent = playing ? "Pause" : "Resume";
+  status.textContent = playing ? "Connecting…" : "Paused";
+  if (pending == null) schedule(0);
+});
+document.addEventListener("visibilitychange", () => { if (pending == null) schedule(0); });
+pending = ++sequence;
+send({ id: pending, method: "ui/initialize", params: {
+  protocolVersion: "2026-01-26", appInfo: { name: "DuoDeck Desktop", version: "1.0.0" }, appCapabilities: {}
+} });
+timer = setTimeout(() => {
+  pending = undefined;
+  status.textContent = "MCP Apps support is required for the desktop view.";
+}, 10000);
+</script>
+</html>

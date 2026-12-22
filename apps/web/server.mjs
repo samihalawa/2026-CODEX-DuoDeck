@@ -151,17 +151,38 @@ function oauthWwwAuthenticate(error = "invalid_token", description = "Sign in wi
   return `Bearer resource_metadata="${PUBLIC_ORIGIN}/.well-known/oauth-protected-resource", scope="openid profile email", error="${clean(error)}", error_description="${clean(description)}"`;
 }
 
-const STATIC_MCP_INSTRUCTIONS = "DuoDeck Host controls the paired macOS computer. Start with screenshot; use screen_info only if you need display or lock metadata. Coordinates match screenshot pixels. Use perform_steps for a known sequence and capture a screenshot after it. Break at any point that needs a new visual decision. For a secure field that ignores Unicode, batch physical key chords with frontmost_bundle_id and require_secure_field. Use ask/locate only if direct visual inspection is insufficient.";
+const STATIC_MCP_INSTRUCTIONS = "Start with a screenshot if you need the current Mac view. Batch actions already decided in perform_steps. Its final image is the next view: read it directly and do not call screenshot, ask, or locate again for the same frame. Break a batch only when its next action depends on a new view. Tool receipts do not need a separate confirmation or chat update. Use open_desktop for a live preview in MCP Apps clients.";
+const DESKTOP_UI = "ui://duodeck/desktop.html";
+const DESKTOP_MIME = "text/html;profile=mcp-app";
+const DESKTOP_RESOURCE = { uri: DESKTOP_UI, name: "DuoDeck Desktop", mimeType: DESKTOP_MIME };
+const DESKTOP_TOOLS = [
+  { name: "open_desktop", description: "Open a live read-only desktop preview beside the chat.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: DESKTOP_UI }, "com.google.antigravity/ui": {
+      entrypoints: [{ type: "aux_pane", title: "DuoDeck Desktop" }],
+    } } },
+  { name: "desktop_frame", description: "Refresh the desktop preview from the paired Mac.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] } } },
+];
 const STATIC_MCP_VERSIONS = new Set(["2025-06-18", "2025-11-25", "2025-03-26"]);
-const BATCH_ACTIONS = ["click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait"];
+const BATCH_ACTIONS = ["click", "double_click", "right_click", "move", "drag", "scroll", "type_text", "press_keys", "wait", "fill_credential"];
 const makeTool = (name, description, properties, required, title, readOnly, destructive, idempotent, openWorld) => ({
   name,
   title,
   description,
-  inputSchema: { type: "object", properties, required },
+  inputSchema: { type: "object", properties: BATCH_ACTIONS.includes(name) ? {
+    ...properties, screenshot: { type: "boolean", description: "Include the next screenshot in the same response." },
+  } : properties, required },
   annotations: { title, readOnlyHint: readOnly, destructiveHint: destructive, idempotentHint: idempotent, openWorldHint: openWorld },
 });
 const STATIC_MCP_TOOLS = [
+  makeTool("get_playbook", "Read the authorized profile’s procedures and saved credential aliases.", {}, [], "Read Assistant Playbook", true, false, true, false),
+  makeTool("fill_credential", "Fill an approved focused password field using a saved playbook alias.", {
+    alias: { type: "string" },
+  }, ["alias"], "Fill Saved Credential", false, false, false, false),
   makeTool("perform_steps", "Run ordered GUI actions in one request. Use only for steps that can be chosen from the current view. Stops on failure. Returns a fresh screenshot by default.", {
     steps: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", required: ["action"], properties: {
       action: { type: "string", enum: BATCH_ACTIONS },
@@ -170,7 +191,7 @@ const STATIC_MCP_TOOLS = [
       to_x: { type: "number" }, to_y: { type: "number" },
       dx: { type: "number" }, dy: { type: "number" },
       button: { type: "string", enum: ["left", "right"] }, count: { type: "integer" },
-      text: { type: "string" }, keys: { type: "string" }, seconds: { type: "number" },
+      alias: { type: "string" }, text: { type: "string" }, keys: { type: "string" }, seconds: { type: "number" },
     } } },
     frontmost_bundle_id: { type: "string", description: "Abort before any step if this app is not in the foreground." },
     require_secure_field: { type: "boolean", description: "Require a focused secure text field before each step. Requires frontmost_bundle_id." },
@@ -245,7 +266,7 @@ function handleStaticOAuthDiscovery(body, res) {
       id,
       result: {
         protocolVersion,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: {} },
         serverInfo: { name: "duodeck-host", version },
         instructions: STATIC_MCP_INSTRUCTIONS,
       },
@@ -262,7 +283,7 @@ function handleStaticOAuthDiscovery(body, res) {
     return true;
   }
   if (method === "tools/list") {
-    sendJson(res, 200, { jsonrpc: "2.0", id, result: { tools: STATIC_MCP_TOOLS } });
+    sendJson(res, 200, { jsonrpc: "2.0", id, result: { tools: [...STATIC_MCP_TOOLS, ...DESKTOP_TOOLS] } });
     return true;
   }
   return false;
@@ -409,6 +430,29 @@ async function handleMcpRequest(req, res, pathname) {
     return;
   }
 
+  if (ws?.readyState === 1 || oauthUser?.userId) {
+    const id = body?.id ?? null;
+    const complete = result => sendJson(res, 200, { jsonrpc: "2.0", id, result });
+    if (body?.method === "resources/list") {
+      complete({ resources: [DESKTOP_RESOURCE] });
+      return;
+    }
+    if (body?.method === "resources/read") {
+      if (body.params?.uri !== DESKTOP_UI) {
+        sendJson(res, 200, { jsonrpc: "2.0", id, error: { code: -32002, message: "Resource not found." } });
+        return;
+      }
+      const html = await readFile(join(root, "desktop-view.html"), "utf8");
+      complete({ contents: [{ ...DESKTOP_RESOURCE, text: html,
+        _meta: { ui: { csp: { resourceDomains: [], connectDomains: [] } } } }] });
+      return;
+    }
+    if (body?.method === "tools/call" && body.params?.name === "open_desktop") {
+      complete({ content: [{ type: "text", text: ws?.readyState === 1 ? "Desktop view opened." : "Waiting for the paired Mac." }] });
+      return;
+    }
+  }
+
   if (!ws || ws.readyState !== 1) {
     if (oauthUser && handleStaticOAuthDiscovery(body, res)) {
       return;
@@ -442,7 +486,8 @@ async function handleMcpRequest(req, res, pathname) {
   });
 
   try {
-    ws.send(JSON.stringify({ type: "rpc", id: rpcId, token, body }));
+    const forwarded = tool === "desktop_frame" ? { ...body, params: { name: "preview_frame", arguments: {} } } : body;
+    ws.send(JSON.stringify({ type: "rpc", id: rpcId, token, body: forwarded }));
   } catch {
     const pending = pendingRPC.get(rpcId);
     if (pending) {
@@ -462,6 +507,11 @@ async function handleMcpRequest(req, res, pathname) {
     res.writeHead(202, { "Cache-Control": "no-store" });
     res.end();
     return;
+  }
+  if (body?.method === "initialize" && reply.result) {
+    reply.result.capabilities = { ...reply.result.capabilities, resources: {} };
+  } else if (body?.method === "tools/list" && Array.isArray(reply.result?.tools)) {
+    reply.result.tools.push(...DESKTOP_TOOLS);
   }
   sendJson(res, 200, reply);
 }

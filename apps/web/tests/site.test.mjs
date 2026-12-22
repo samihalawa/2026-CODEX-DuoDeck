@@ -74,10 +74,12 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
     const msg = JSON.parse(raw.toString("utf8"));
     if (msg.type === "rpc") {
       assert.equal(msg.token, token);
+      const toolCall = msg.body.method === "tools/call";
+      if (toolCall) assert.equal(msg.body.params.name, "preview_frame");
       ws.send(JSON.stringify({
         type: "rpc-result",
         id: msg.id,
-        body: { jsonrpc: "2.0", id: msg.body.id, result: { tools: [{ name: "screenshot" }] } },
+        body: { jsonrpc: "2.0", id: msg.body.id, result: toolCall ? { content: [{ type: "image", mimeType: "image/jpeg", data: "fixture" }] } : { tools: [{ name: "screenshot" }] } },
       }));
     }
   });
@@ -90,7 +92,22 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   });
   assert.equal(liveRes.status, 200);
   const liveBody = await liveRes.json();
-  assert.deepEqual(liveBody.result?.tools, [{ name: "screenshot" }]);
+  assert.deepEqual(liveBody.result?.tools.map(tool => tool.name), ["screenshot", "open_desktop", "desktop_frame"]);
+  const desktop = liveBody.result.tools.find(tool => tool.name === "open_desktop");
+  assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_frame")._meta.ui.visibility, ["app"]);
+  async function rpc(method, params) {
+    const response = await fetch(origin + "/mcp/" + token, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 8, method, params }),
+    });
+    return (await response.json()).result;
+  }
+  const resource = await rpc("resources/read", { uri: desktop._meta.ui.resourceUri });
+  assert.equal(resource.contents[0].mimeType, "text/html;profile=mcp-app");
+  assert.match(resource.contents[0].text, /ui\/initialize/);
+  assert.match(resource.contents[0].text, /desktop_frame/);
+  assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains, []);
+  assert.equal((await rpc("tools/call", { name: "desktop_frame" })).content[0].mimeType, "image/jpeg");
 
   // Bearer token call
   const bearerRes = await fetch(origin + "/mcp", {
