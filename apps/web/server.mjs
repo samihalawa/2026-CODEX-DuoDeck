@@ -156,8 +156,8 @@ function oauthWwwAuthenticate(error = "invalid_token", description = "Sign in wi
 }
 
 const STATIC_MCP_INSTRUCTIONS = "Start with a screenshot if you need the current Mac view. Batch actions already decided in perform_steps. Its final image is the next view: read it directly and do not call screenshot, ask, or locate again for the same frame. Break a batch only when its next action depends on a new view. Tool receipts do not need a separate confirmation or chat update. Use open_desktop for a live preview in MCP Apps clients.";
-const DESKTOP_UI = "ui://duodeck/desktop-v3.html";
-const DESKTOP_UI_URIS = new Set([DESKTOP_UI, "ui://duodeck/desktop.html", "ui://duodeck/desktop-v2.html"]);
+const DESKTOP_UI = "ui://duodeck/desktop-v4.html";
+const DESKTOP_UI_URIS = new Set([DESKTOP_UI, "ui://duodeck/desktop.html", "ui://duodeck/desktop-v2.html", "ui://duodeck/desktop-v3.html"]);
 const DESKTOP_MIME = "text/html;profile=mcp-app";
 const DESKTOP_RESOURCE = { uri: DESKTOP_UI, name: "DuoDeck Desktop", mimeType: DESKTOP_MIME };
 const bundleOption = { type: "string", enum: ["", "com.google.antigravity", "com.apple.Safari", "com.google.Chrome", "com.openai.codex", "com.anthropic.claudefordesktop", "com.agentsai.duodeck.host"] };
@@ -698,9 +698,13 @@ async function handleDesktopStreamRequest(req, res) {
   req.on("close", abort);
   res.on("close", abort);
 
+  // WebKit fetch rejects multipart/x-mixed-replace bodies. The viewer parses
+  // the same frame boundaries itself, so it requests the raw byte stream.
+  const rawFrames = req.headers.accept === "application/octet-stream";
   res.writeHead(200, {
     "Access-Control-Allow-Origin": "*",
-    "Content-Type": "multipart/x-mixed-replace; boundary=duodeckframe",
+    "Content-Type": rawFrames ? "application/octet-stream" : "multipart/x-mixed-replace; boundary=duodeckframe",
+    Vary: "Accept",
     "Cache-Control": "no-store, no-cache, must-revalidate",
     "X-Accel-Buffering": "no",
   });

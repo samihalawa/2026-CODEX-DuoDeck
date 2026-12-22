@@ -211,7 +211,7 @@ async function consumeMjpegStream(streamUrl, lease, mySeq, signal) {
   const decoder = new TextDecoder();
   const res = await fetch(streamUrl, {
     method: "POST",
-    headers: { "X-DuoDeck-Stream-Lease": lease },
+    headers: { Accept: "application/octet-stream", "X-DuoDeck-Stream-Lease": lease },
     signal,
     cache: "no-store",
   });

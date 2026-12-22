@@ -372,11 +372,11 @@ test("desktop_stream issues short-lived lease and streams continuous MJPEG frame
   const ac = new AbortController();
   const streamRes = await fetch(streamUrl, {
     method: "POST",
-    headers: { "X-DuoDeck-Stream-Lease": lease },
+    headers: { Accept: "application/octet-stream", "X-DuoDeck-Stream-Lease": lease },
     signal: ac.signal,
   });
   assert.equal(streamRes.status, 200);
-  assert.match(streamRes.headers.get("content-type") || "", /multipart\/x-mixed-replace/);
+  assert.equal(streamRes.headers.get("content-type"), "application/octet-stream");
 
   const reader = streamRes.body.getReader();
   let collected = "";
