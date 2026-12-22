@@ -5,24 +5,133 @@
 <title>DuoDeck Desktop</title>
 <style>
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif }
-body { margin: 0 }
-header { display: flex; align-items: center; gap: .75rem; padding: .5rem }
-output { flex: 1; opacity: .8 }
-img { display: block; width: 100%; max-height: 75vh; object-fit: contain; background: #222 }
-img[hidden] { display: none }
+* { box-sizing: border-box }
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .4rem }
+output { flex: 1 1 7rem; color: GrayText }
+button, select { font: inherit; min-height: 32px }
+button:focus-visible, select:focus-visible { outline: 2px solid Highlight; outline-offset: 2px }
+main { position: relative; overflow: hidden; background: #171719; touch-action: none }
+img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; pointer-events: none; transform-origin: 0 0 }
 </style>
-<header><strong>DuoDeck Desktop</strong><output aria-live="polite">Connecting…</output><button type="button">Pause</button></header>
-<img hidden alt="Current Mac desktop">
+<header>
+  <output aria-live="polite">Connecting to Mac…</output>
+  <select aria-label="Desktop framing"><option value="fit">Fit</option><option value="fill">Fill</option><option value="follow" disabled>Follow</option></select>
+  <button type="button" id="out" aria-label="Zoom out">−</button>
+  <button type="button" id="in" aria-label="Zoom in">+</button>
+  <button type="button" id="reset" aria-label="Reset zoom">Reset</button>
+  <button type="button" id="toggle">Pause</button>
+</header>
+<main aria-label="Read-only Mac display">
+  <img hidden draggable="false" alt="Current Mac desktop">
+</main>
 <script>
 "use strict";
 const frame = document.querySelector("img");
 const status = document.querySelector("output");
-const toggle = document.querySelector("button");
+const toggle = document.querySelector("#toggle");
+const viewport = document.querySelector("main");
+const framing = document.querySelector("select");
+const pointers = new Map();
+let width = 0, height = 0, zoom = 1, centerX = .5, centerY = .5;
+let position = { left: 0, top: 0, scale: 1 };
+let target;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+function layout() {
+  if (!width || !height) return;
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  const fit = Math.min(w / width, h / height);
+  const fill = Math.max(w / width, h / height);
+  const scale = (framing.value === "fit" ? fit : fill) * zoom;
+  const sw = width * scale, sh = height * scale;
+  const left = sw <= w ? (w - sw) / 2 : clamp(w / 2 - centerX * sw, w - sw, 0);
+  const top = sh <= h ? (h - sh) / 2 : clamp(h / 2 - centerY * sh, h - sh, 0);
+  position = { left, top, scale };
+  frame.style.transform = "translate(" + left + "px," + top + "px) scale(" + scale + ")";
+}
+function zoomAt(factor, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2,
+                previousX = x, previousY = y) {
+  if (!width || !height) return;
+  const imageX = (previousX - position.left) / position.scale;
+  const imageY = (previousY - position.top) / position.scale;
+  const nextZoom = clamp(zoom * factor, 1, 5);
+  const nextScale = position.scale * nextZoom / zoom;
+  zoom = nextZoom;
+  centerX = clamp((imageX + (viewport.clientWidth / 2 - x) / nextScale) / width, 0, 1);
+  centerY = clamp((imageY + (viewport.clientHeight / 2 - y) / nextScale) / height, 0, 1);
+  layout();
+}
+function reset() {
+  zoom = 1;
+  centerX = framing.value === "follow" && target ? target.x : .5;
+  centerY = framing.value === "follow" && target ? target.y : .5;
+  layout();
+}
+function localPoint(event) {
+  const box = viewport.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+viewport.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || pointers.size >= 2) return;
+  pointers.set(event.pointerId, localPoint(event));
+  viewport.setPointerCapture(event.pointerId);
+});
+viewport.addEventListener("pointermove", event => {
+  const previous = pointers.get(event.pointerId);
+  if (!previous) return;
+  const next = localPoint(event);
+  const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+  pointers.set(event.pointerId, next);
+  if (!other) {
+    zoomAt(1, next.x, next.y, previous.x, previous.y);
+    return;
+  }
+  const oldDistance = Math.hypot(previous.x - other.x, previous.y - other.y);
+  if (oldDistance < 1) return;
+  const distance = Math.hypot(next.x - other.x, next.y - other.y);
+  zoomAt(distance / oldDistance, (next.x + other.x) / 2, (next.y + other.y) / 2,
+    (previous.x + other.x) / 2, (previous.y + other.y) / 2);
+});
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  viewport.addEventListener(name, event => pointers.delete(event.pointerId));
+}
+viewport.addEventListener("wheel", event => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  const point = localPoint(event);
+  zoomAt(Math.exp(-event.deltaY * .01), point.x, point.y);
+}, { passive: false });
+document.querySelector("#out").onclick = () => zoomAt(1 / 1.25);
+document.querySelector("#in").onclick = () => zoomAt(1.25);
+document.querySelector("#reset").onclick = reset;
+framing.onchange = reset;
+new ResizeObserver(layout).observe(viewport);
+function showFrame(data, pointer) {
+  const next = new Image();
+  next.onload = () => {
+    if (disposed || !playing || document.hidden) return;
+    width = next.naturalWidth;
+    height = next.naturalHeight;
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    frame.src = next.src;
+    frame.hidden = false;
+    if (pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)) {
+      target = { x: clamp(pointer.x, 0, 1), y: clamp(pointer.y, 0, 1) };
+      if (framing.value === "follow" && !pointers.size) {
+        centerX += (target.x - centerX) * .75;
+        centerY += (target.y - centerY) * .75;
+      }
+    }
+    layout();
+  };
+  next.src = "data:image/jpeg;base64," + data;
+}
 let sequence = 0, pending, timer, playing = true, connected = false, disposed = false;
 function send(message) {
   parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 }
-function schedule(delay = 2000) {
+function schedule(delay = 1000) {
   clearTimeout(timer);
   if (!connected || !playing || disposed || document.hidden) return;
   timer = setTimeout(() => {
@@ -51,15 +160,15 @@ addEventListener("message", ({ source, data }) => {
     schedule(0);
     return;
   }
+  if (data.result?.structuredContent) framing.options[2].disabled = false;
   const content = data.result?.content?.find(item => item.type === "image" && item.mimeType === "image/jpeg");
   if (content && typeof content.data === "string" && content.data.length <= 4000000) {
-    frame.src = "data:image/jpeg;base64," + content.data;
-    frame.hidden = false;
+    showFrame(content.data, data.result?.structuredContent?.pointer);
     status.textContent = playing ? "Live preview" : "Paused";
   } else {
     status.textContent = "Waiting for Mac…";
   }
-  schedule(content ? 2000 : 4000);
+  schedule(content ? 1000 : 4000);
 });
 toggle.addEventListener("click", () => {
   playing = !playing;

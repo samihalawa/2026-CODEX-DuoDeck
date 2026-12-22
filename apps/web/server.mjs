@@ -163,6 +163,9 @@ const DESKTOP_TOOLS = [
       entrypoints: [{ type: "aux_pane", title: "DuoDeck Desktop" }],
     } } },
   { name: "desktop_frame", description: "Refresh the desktop preview from the paired Mac.",
+    outputSchema: { type: "object", properties: { pointer: { type: "object", properties: {
+      x: { type: "number", minimum: 0, maximum: 1 }, y: { type: "number", minimum: 0, maximum: 1 },
+    }, required: ["x", "y"] } } },
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] } } },

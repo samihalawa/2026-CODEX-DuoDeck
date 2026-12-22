@@ -132,6 +132,22 @@ package final class MCPServer: @unchecked Sendable {
             case "screenshot", "preview_frame":
                 let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
                 let shot = try await surface.screenshot(displayID: displayID, updateGeometry: name != "preview_frame")
+                if name == "preview_frame" {
+                    var result: [String: Any] = [
+                        "content": [["type": "image", "mimeType": "image/jpeg", "data": shot.base64]],
+                        "isError": false,
+                    ]
+                    let bounds = shot.displayBounds
+                    if let cursor = CGEvent(source: nil)?.location, bounds.contains(cursor) {
+                        result["structuredContent"] = ["pointer": [
+                            "x": (cursor.x - bounds.minX) / bounds.width,
+                            "y": (cursor.y - bounds.minY) / bounds.height,
+                        ]]
+                    } else {
+                        result["structuredContent"] = [:] as [String: Any]
+                    }
+                    return Self.encodeResult(id: id, result: result)
+                }
                 return finish(content: [
                     ["type": "image", "mimeType": "image/jpeg", "data": shot.base64],
                     ["type": "text", "text": "Screenshot \(shot.width)x\(shot.height) (display \(shot.displayID))."],
