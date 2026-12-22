@@ -473,6 +473,7 @@ async function handleMcpRequest(req, res, pathname) {
       const macOnline = ws?.readyState === 1;
       complete({
         structuredContent: { macOnline },
+        ...(macOnline ? { _meta: { desktopPlayback: issueDesktopLease(req, hash, token, ws, "") } } : {}),
         content: [{ type: "text", text: macOnline ? "Desktop view opened." : "Waiting for the paired Mac." }],
       });
       return;
@@ -527,25 +528,12 @@ async function handleMcpRequest(req, res, pathname) {
         });
         return;
       }
-      pruneStreamLeases();
-      const lease = crypto.randomBytes(24).toString("base64url");
-      streamLeases.set(sha256Hex(lease), {
-        routeKey: hash,
-        token,
-        expiresAt: Date.now() + STREAM_LEASE_TTL_MS,
-        hostWs: ws,
-        excludedBundle,
-      });
       sendJson(res, 200, {
         jsonrpc: "2.0",
         id,
         result: {
           content: [{ type: "text", text: "Stream lease issued." }],
-          structuredContent: {
-            streamUrl: `${requestOrigin(req)}/mcp/stream`,
-            lease,
-            expiresInMs: STREAM_LEASE_TTL_MS,
-          },
+          structuredContent: issueDesktopLease(req, hash, token, ws, excludedBundle),
         },
       });
       return;
@@ -577,6 +565,19 @@ function requestOrigin(req) {
     return `http://${hostHeader}`;
   }
   return PUBLIC_ORIGIN;
+}
+
+function issueDesktopLease(req, hash, token, hostWs, excludedBundle) {
+  pruneStreamLeases();
+  const lease = crypto.randomBytes(24).toString("base64url");
+  streamLeases.set(sha256Hex(lease), {
+    routeKey: hash,
+    token,
+    expiresAt: Date.now() + STREAM_LEASE_TTL_MS,
+    hostWs,
+    excludedBundle,
+  });
+  return { streamUrl: `${requestOrigin(req)}/mcp/stream`, lease, expiresInMs: STREAM_LEASE_TTL_MS };
 }
 
 function pruneStreamLeases() {

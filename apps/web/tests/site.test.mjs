@@ -350,7 +350,16 @@ test("desktop_stream issues short-lived lease and streams continuous MJPEG frame
   });
   assert.equal(startRes.status, 200);
   const startBody = await startRes.json();
-  const { streamUrl, lease } = startBody.result.structuredContent;
+  const openRes = await fetch(origin + "/mcp/" + token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "open_desktop" } }),
+  });
+  const openBody = await openRes.json();
+  assert.deepEqual(openBody.result.structuredContent, { macOnline: true });
+  const { streamUrl, lease } = openBody.result._meta.desktopPlayback;
+  assert.notEqual(lease, startBody.result.structuredContent.lease);
+  assert.equal(JSON.stringify(openBody.result.content).includes(lease), false);
   assert.ok(lease && lease.length >= 16);
   assert.equal(streamUrl, origin + "/mcp/stream");
   assert.equal(streamUrl.includes(lease), false);

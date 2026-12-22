@@ -158,6 +158,7 @@ function showBlobFrame(blob, pointer) {
   applyImage(url, pointer, url);
 }
 let sequence = 0, pending, timer, playing = true, connected = false, disposed = false;
+let initialPlayback;
 let streamAbort = null, currentLease = null, streamSupported = true, activeStreamSeq = 0;
 function send(message) {
   parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -280,6 +281,8 @@ async function consumeMjpegStream(streamUrl, lease, mySeq, signal) {
   }
 }
 function startStreamTransport(streamUrl, lease) {
+  clearTimeout(timer);
+  pending = undefined;
   stopStream(false);
   currentLease = lease;
   const controller = new AbortController();
@@ -300,6 +303,13 @@ function startStreamTransport(streamUrl, lease) {
     schedule(1000);
   });
 }
+function startInitialPlayback() {
+  if (!initialPlayback || !connected || !playing || disposed || document.hidden) return false;
+  const { streamUrl, lease } = initialPlayback;
+  initialPlayback = undefined;
+  startStreamTransport(streamUrl, lease);
+  return true;
+}
 addEventListener("message", ({ source, data }) => {
   if (source !== parent || !data || data.jsonrpc !== "2.0") return;
   if (data.method === "ui/resource-teardown") {
@@ -314,6 +324,14 @@ addEventListener("message", ({ source, data }) => {
     if (data.id != null) send({ id: data.id, result: {} });
     return;
   }
+  if (data.method === "ui/notifications/tool-result") {
+    const playback = data.params?._meta?.desktopPlayback;
+    if (typeof playback?.streamUrl === "string" && typeof playback.lease === "string") {
+      initialPlayback = playback;
+      startInitialPlayback();
+    }
+    return;
+  }
   if (data.id !== pending || pending == null) return;
   const id = pending;
   pending = undefined;
@@ -323,7 +341,7 @@ addEventListener("message", ({ source, data }) => {
     connected = true;
     capture.disabled = false;
     send({ method: "ui/notifications/initialized" });
-    schedule(0);
+    if (!startInitialPlayback()) schedule(0);
     return;
   }
   const sc = data.result?.structuredContent;
@@ -378,7 +396,7 @@ document.addEventListener("visibilitychange", () => {
     clearTimeout(timer);
     stopStream(true);
   } else if (playing && !disposed && pending == null && !streamAbort) {
-    schedule(0);
+    if (!startInitialPlayback()) schedule(0);
   }
 });
 pending = ++sequence;
