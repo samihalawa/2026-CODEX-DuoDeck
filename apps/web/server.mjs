@@ -161,10 +161,11 @@ const DESKTOP_MIME = "text/html;profile=mcp-app";
 const DESKTOP_RESOURCE = { uri: DESKTOP_UI, name: "DuoDeck Desktop", mimeType: DESKTOP_MIME };
 const bundleOption = { type: "string", enum: ["", "com.google.antigravity", "com.apple.Safari", "com.google.Chrome", "com.openai.codex", "com.anthropic.claudefordesktop", "com.agentsai.duodeck.host"] };
 const DESKTOP_TOOLS = [
-  { name: "open_desktop", description: "Open a live read-only desktop preview beside the chat.",
+  { name: "open_desktop", title: "DuoDeck Desktop", description: "Open a live read-only desktop preview beside the chat.",
     inputSchema: { type: "object", properties: {} },
+    outputSchema: { type: "object", properties: { macOnline: { type: "boolean" } }, required: ["macOnline"] },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { resourceUri: DESKTOP_UI }, "com.google.antigravity/ui": {
+    _meta: { ui: { resourceUri: DESKTOP_UI }, "openai/outputTemplate": DESKTOP_UI, "com.google.antigravity/ui": {
       entrypoints: [{ type: "aux_pane", title: "DuoDeck Desktop" }],
     } } },
   { name: "desktop_frame", description: "Refresh the desktop preview from the paired Mac.",
@@ -463,7 +464,11 @@ async function handleMcpRequest(req, res, pathname) {
       return;
     }
     if (body?.method === "tools/call" && body.params?.name === "open_desktop") {
-      complete({ content: [{ type: "text", text: ws?.readyState === 1 ? "Desktop view opened." : "Waiting for the paired Mac." }] });
+      const macOnline = ws?.readyState === 1;
+      complete({
+        structuredContent: { macOnline },
+        content: [{ type: "text", text: macOnline ? "Desktop view opened." : "Waiting for the paired Mac." }],
+      });
       return;
     }
   }

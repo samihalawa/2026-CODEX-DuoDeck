@@ -106,6 +106,7 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   const liveBody = await liveRes.json();
   assert.deepEqual(liveBody.result?.tools.map(tool => tool.name), ["screenshot", "open_desktop", "desktop_frame", "desktop_stream"]);
   const desktop = liveBody.result.tools.find(tool => tool.name === "open_desktop");
+  assert.equal(desktop._meta["openai/outputTemplate"], desktop._meta.ui.resourceUri);
   assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_frame")._meta.ui.visibility, ["app"]);
   assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_stream")._meta.ui.visibility, ["app"]);
   async function rpc(method, params) {
@@ -278,6 +279,7 @@ test("OAuth clients receive relay discovery even with their Mac online", async (
   try {
     const opened = await (await call(1, "tools/call", { name: "open_desktop" })).json();
     assert.equal(opened.result.content[0].text, "Desktop view opened.");
+    assert.deepEqual(opened.result.structuredContent, { macOnline: true });
     const init = await (await call("oauth-init", "initialize", { protocolVersion: "2025-11-25" })).json();
     assert.equal(init.id, "oauth-init");
     assert.equal(init.result.protocolVersion, "2025-11-25");
