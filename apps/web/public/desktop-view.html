@@ -158,7 +158,7 @@ function showBlobFrame(blob, pointer) {
   applyImage(url, pointer, url);
 }
 let sequence = 0, pending, timer, playing = true, connected = false, disposed = false;
-let initialPlayback;
+let initialPlayback, seenInitialLease;
 let streamAbort = null, currentLease = null, streamSupported = true, activeStreamSeq = 0;
 function send(message) {
   parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -310,6 +310,18 @@ function startInitialPlayback() {
   startStreamTransport(streamUrl, lease);
   return true;
 }
+function receiveInitialPlayback(playback) {
+  if (typeof playback?.streamUrl !== "string" || typeof playback.lease !== "string" ||
+      playback.lease === seenInitialLease || disposed) return;
+  seenInitialLease = playback.lease;
+  initialPlayback = playback;
+  startInitialPlayback();
+}
+function readChatGPTPlayback() {
+  const meta = window.openai?.toolResponseMetadata;
+  receiveInitialPlayback(meta?.desktopPlayback ?? meta?.mcp_tool_result?._meta?.desktopPlayback);
+}
+addEventListener("openai:set_globals", readChatGPTPlayback);
 addEventListener("message", ({ source, data }) => {
   if (source !== parent || !data || data.jsonrpc !== "2.0") return;
   if (data.method === "ui/resource-teardown") {
@@ -325,11 +337,8 @@ addEventListener("message", ({ source, data }) => {
     return;
   }
   if (data.method === "ui/notifications/tool-result") {
-    const playback = data.params?._meta?.desktopPlayback;
-    if (typeof playback?.streamUrl === "string" && typeof playback.lease === "string") {
-      initialPlayback = playback;
-      startInitialPlayback();
-    }
+    receiveInitialPlayback(data.params?._meta?.desktopPlayback);
+    readChatGPTPlayback();
     return;
   }
   if (data.id !== pending || pending == null) return;
@@ -341,7 +350,8 @@ addEventListener("message", ({ source, data }) => {
     connected = true;
     capture.disabled = false;
     send({ method: "ui/notifications/initialized" });
-    if (!startInitialPlayback()) schedule(0);
+    readChatGPTPlayback();
+    if (!streamAbort && !startInitialPlayback()) schedule(0);
     return;
   }
   const sc = data.result?.structuredContent;
