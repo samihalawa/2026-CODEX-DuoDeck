@@ -162,10 +162,11 @@ package final class AgentRunner: @unchecked Sendable {
                 return (msg, history, lastShot, false)
             }
 
+            let image = readOnlyModelImage(shot, selection: selection)
             let historyText = history.isEmpty ? "None yet." : history.suffix(10).joined(separator: "\n")
             let prompt = """
             Goal: \(instruction)
-            Screen size: \(shot.width)x\(shot.height)
+            Screen size: \(image.width)x\(image.height)
             Step \(step) of \(Self.maxSteps).
             Previous actions:
             \(historyText)
@@ -175,7 +176,8 @@ package final class AgentRunner: @unchecked Sendable {
             let rawReply: String
             do {
                 rawReply = try await ModelClient.complete(selection: selection, system: system(for: selection),
-                                                          userPrompt: prompt, jpegData: shot.jpegData)
+                                                          userPrompt: prompt, jpegData: image.jpeg,
+                                                          quickResponse: true)
             } catch {
                 let msg = "Model error: \(error.localizedDescription)"
                 onEvent(AgentStepEvent(runID: runID, kind: "error", text: msg))
@@ -206,7 +208,7 @@ package final class AgentRunner: @unchecked Sendable {
             let thought = (action["thought"] as? String) ?? ""
             func px(_ key: String, axis: Double) -> Double {
                 let raw = (action[key] as? NSNumber)?.doubleValue ?? 0
-                return normalized ? (raw / 1000.0) * axis : raw
+                return normalized ? (raw / 1000.0) * axis : raw * Double(shot.width) / Double(max(image.width, 1))
             }
             let maskSecret = instruction.lowercased().contains("password") || instruction.lowercased().contains("passcode") || thought.lowercased().contains("password")
 
@@ -345,7 +347,7 @@ package final class AgentRunner: @unchecked Sendable {
 
     private func readOnlyModelImage(_ shot: ControlSurface.Screenshot, selection: AgentModelSelection)
         -> (jpeg: Data, width: Int, height: Int) {
-        guard selection.source == .museLocal, selection.model == "glimmer_1_5" else {
+        guard (selection.source == .museLocal && selection.model == "glimmer_1_5") || ModelClient.usesFreePool(selection) else {
             return (shot.jpegData, shot.width, shot.height)
         }
         // Keep enough resolution for text while reducing the number of vision patches.

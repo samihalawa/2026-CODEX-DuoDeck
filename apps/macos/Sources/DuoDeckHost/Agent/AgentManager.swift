@@ -120,7 +120,7 @@ package final class AgentManager: ObservableObject {
            let decoded = try? JSONDecoder().decode(AgentModelSelection.self, from: data) {
             self.selection = decoded
         } else {
-            self.selection = AgentModelSelection(source: .openrouter, model: "google/gemini-2.5-flash")
+            self.selection = AgentModelSelection()
         }
         var loadedToken = AgentKeychain.load(.mcpToken) ?? ""
         if savedEnabled && loadedToken.isEmpty {

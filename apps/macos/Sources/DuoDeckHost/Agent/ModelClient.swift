@@ -93,6 +93,41 @@ package enum ModelClient {
             return try await callAntigravity(model: selection.model, system: system, prompt: userPrompt, jpegData: jpegData)
         }
 
+        if usesFreePool(selection) {
+            let local = AgentModelSelection(source: .museLocal, model: "glimmer_1_5")
+            let hasLocal = FileManager.default.fileExists(atPath: ModelCatalog.musePlistPath)
+            if !(hasLocal && FreeVision.isResting()) {
+                do {
+                    return try await request(selection: selection, system: system, userPrompt: userPrompt,
+                                             jpegData: jpegData, quickResponse: quickResponse)
+                } catch {
+                    try Task.checkCancellation()
+                    FreeVision.rest()
+                    guard hasLocal else {
+                        if case ClientError.notConfigured = error { throw error }
+                        throw ClientError.requestFailed("OpenRouter’s free vision models are busy or out of free requests. Try again in a minute, or choose another model in DuoDeck Host › Model & MCP.")
+                    }
+                }
+            }
+            return try await request(selection: local, system: system, userPrompt: userPrompt,
+                                     jpegData: jpegData, quickResponse: quickResponse)
+        }
+        return try await request(selection: selection, system: system, userPrompt: userPrompt,
+                                 jpegData: jpegData, quickResponse: quickResponse)
+    }
+
+    package static func usesFreePool(_ selection: AgentModelSelection) -> Bool {
+        selection.source == .openrouter && selection.model == FreeVision.modelID
+    }
+
+    private static func request(
+        selection: AgentModelSelection,
+        system: String,
+        userPrompt: String,
+        jpegData: Data?,
+        quickResponse: Bool
+    ) async throws -> String {
+
         if selection.source == .museLocal {
             guard await MuseStartup.shared.ready() else {
                 throw ClientError.requestFailed("Muse Glimmer did not become ready on this Mac. Check its local service in Model & MCP.")
@@ -144,7 +179,13 @@ package enum ModelClient {
             if jpegData != nil { payload["max_tokens"] = 1024 }
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 90)
+        if usesFreePool(selection) {
+            payload["model"] = nil
+            payload["models"] = FreeVision.requestModels
+            payload["reasoning"] = ["enabled": false]
+        }
+
+        var req = URLRequest(url: url, timeoutInterval: usesFreePool(selection) ? FreeVision.requestTimeout : 90)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let apiKey, !apiKey.isEmpty {
@@ -208,7 +249,9 @@ package enum ModelClient {
             combined += "\n\nInspect the screenshot file at: \(url.path)"
         }
 
-        let output = await ModelCatalog.runProcess(bin, ["--print", combined, "--dangerously-skip-permissions"], timeout: 120)
+        let output = await ModelCatalog.runProcess(bin, ["--print", combined, "--model", model, "--effort", "low",
+                                                         "--disable-slash-commands", "--dangerously-skip-permissions"], timeout: 120)
+        try Task.checkCancellation()
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ClientError.emptyResponse }
         return trimmed
@@ -216,6 +259,8 @@ package enum ModelClient {
 
     /// True for model families that natively emit 0–1000 normalized coordinates (as handled in Midscene).
     package static func usesNormalized1000Coords(_ selection: AgentModelSelection) -> Bool {
+        // The free models and the local model that stands in for them share one prompt.
+        if usesFreePool(selection) { return true }
         let lower = selection.model.lowercased()
         return lower.contains("gemini") || lower.contains("qwen") || lower.contains("ui-tars") || lower.contains("gemma")
     }

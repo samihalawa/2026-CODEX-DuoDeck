@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Mirrors intent-guardian's live model catalog contract (Gemma via litert-lm, Muse Glimmer 1.5,
 /// Ollama, LM Studio, custom OpenAI-compatible, OpenRouter, and Antigravity).
@@ -75,7 +76,7 @@ package struct AgentModelSelection: Codable, Equatable, Sendable {
     package var model: String
     package var customBaseURL: String
 
-    package init(source: AgentModelSourceID = .openrouter, model: String = "google/gemini-2.5-flash", customBaseURL: String = "") {
+    package init(source: AgentModelSourceID = .openrouter, model: String = FreeVision.modelID, customBaseURL: String = "") {
         self.source = source
         self.model = model
         self.customBaseURL = customBaseURL
@@ -95,7 +96,7 @@ package enum ModelCatalog {
         async let ollama = discoverOpenAIProbe(id: .ollama, baseURL: ollamaBaseURL, missingNote: "Ollama is not running on port 11434.")
         async let lmstudio = discoverOpenAIProbe(id: .lmstudio, baseURL: lmStudioBaseURL, missingNote: "LM Studio server is not running on port 1234.")
         async let agy = discoverAntigravity()
-        let openrouter = discoverOpenRouter()
+        async let openrouter = discoverOpenRouter()
         let custom = await discoverCustom(baseURL: customBaseURL)
 
         return await [gemma, muse, ollama, lmstudio, custom, openrouter, agy]
@@ -109,8 +110,7 @@ package enum ModelCatalog {
             }
         }
         if let or = sources.first(where: { $0.id == .openrouter && $0.state == "ready" }) {
-            let model = or.models.first(where: { $0.id == "google/gemini-2.5-flash" })?.id ?? "google/gemini-2.5-flash"
-            return AgentModelSelection(source: .openrouter, model: model)
+            return AgentModelSelection(source: .openrouter, model: FreeVision.modelID)
         }
         return nil
     }
@@ -196,9 +196,11 @@ package enum ModelCatalog {
                                     baseURL: trimmed, models: models)
     }
 
-    private static func discoverOpenRouter() -> AgentModelSourceInfo {
+    private static func discoverOpenRouter() async -> AgentModelSourceInfo {
+        await FreeVision.refresh()
         let hasKey = AgentKeychain.load(.openRouterKey) != nil
-        let defaults = [
+        let free = FreeVision.liveModels.map { AgentModelEntry(id: $0.id, name: $0.name) }
+        let defaults = [AgentModelEntry(id: FreeVision.modelID, name: "Fastest Free Vision")] + free + [
             AgentModelEntry(id: "google/gemini-2.5-flash", name: "Gemini 2.5 Flash"),
             AgentModelEntry(id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro"),
             AgentModelEntry(id: "anthropic/claude-sonnet-4", name: "Claude Sonnet 4"),
@@ -209,7 +211,7 @@ package enum ModelCatalog {
                                     isLocal: false,
                                     state: hasKey ? "ready" : "not_set_up",
                                     statusLabel: hasKey ? "Ready" : "Not set up",
-                                    note: hasKey ? "Uses your OpenRouter credits." : "Add an OpenRouter API key below.",
+                                    note: hasKey ? "Free models cost nothing but have a daily limit, and their providers may keep what you send, screenshots included. Others use your credits." : "Add an OpenRouter API key below.",
                                     baseURL: AgentModelSourceID.openrouter.defaultBaseURL,
                                     models: defaults)
     }
@@ -312,29 +314,40 @@ package enum ModelCatalog {
         paths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Runs a tool and returns its output; cancelling the task ends the tool, so Stop never leaves
+    /// one running for the next request to wait on.
     package static func runProcess(_ path: String, _ args: [String], timeout: TimeInterval) async -> String {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: path)
-                proc.arguments = args
-                let pipe = Pipe()
-                proc.standardOutput = pipe
-                proc.standardError = FileHandle.nullDevice
-                let timer = DispatchSource.makeTimerSource(queue: .global())
-                timer.schedule(deadline: .now() + timeout)
-                timer.setEventHandler { if proc.isRunning { proc.terminate() } }
-                timer.resume()
-                defer { timer.cancel() }
-                do {
-                    try proc.run()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    proc.waitUntilExit()
-                    continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
-                } catch {
-                    continuation.resume(returning: "")
+        let proc = Process()
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    proc.executableURL = URL(fileURLWithPath: path)
+                    proc.arguments = args
+                    let pipe = Pipe()
+                    proc.standardOutput = pipe
+                    proc.standardError = FileHandle.nullDevice
+                    let timer = DispatchSource.makeTimerSource(queue: .global())
+                    timer.schedule(deadline: .now() + timeout)
+                    timer.setEventHandler { if proc.isRunning { proc.terminate() } }
+                    timer.resume()
+                    defer { timer.cancel() }
+                    do {
+                        try proc.run()
+                        started.withLock { $0 = true }
+                        if cancelled.withLock({ $0 }) { proc.terminate() }
+                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                        proc.waitUntilExit()
+                        continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
+                    } catch {
+                        continuation.resume(returning: "")
+                    }
                 }
             }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+            if started.withLock({ $0 }), proc.isRunning { proc.terminate() }
         }
     }
 }
