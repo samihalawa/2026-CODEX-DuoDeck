@@ -263,10 +263,32 @@ private actor RelayAccountVerifier {
     func scope(token: String) async -> String? {
         let hash = AgentKeychain.sha256Hex(token)
         if let cached, cached.hash == hash, cached.expires > Date() { return cached.scope }
-        guard let me = try? await MegawebsAuthClient.fetchMe(token: token),
-              me.authenticated, let user = me.user else { return nil }
-        let scope = "account:" + user.id
+        let accountID: String
+        if let subject = await oauthSubject(token: token) {
+            accountID = subject
+        } else if let me = try? await MegawebsAuthClient.fetchMe(token: token),
+                  me.authenticated, let user = me.user {
+            accountID = user.id
+        } else {
+            return nil
+        }
+        let scope = "account:" + accountID
         cached = (hash, scope, Date().addingTimeInterval(60))
         return scope
+    }
+
+    private func oauthSubject(token: String) async -> String? {
+        struct UserInfo: Decodable {
+            let sub: String
+        }
+        let url = MegawebsAuthClient.defaultBaseURL.appending(path: "api/auth/oauth2/userinfo")
+        var request = URLRequest(url: url, timeoutInterval: 6)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let info = try? JSONDecoder().decode(UserInfo.self, from: data) else { return nil }
+        let subject = info.sub.trimmingCharacters(in: .whitespacesAndNewlines)
+        return subject.isEmpty ? nil : subject
     }
 }
