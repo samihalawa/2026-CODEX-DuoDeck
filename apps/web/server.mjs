@@ -145,7 +145,7 @@ function oauthProtectedResourceMetadata() {
   return {
     resource: `${PUBLIC_ORIGIN}/mcp`,
     authorization_servers: [`${AUTH_BASE}/api/auth`],
-    scopes_supported: ["openid", "profile", "email"],
+    scopes_supported: ["openid", "profile", "email", "offline_access"],
     bearer_methods_supported: ["header"],
   };
 }
