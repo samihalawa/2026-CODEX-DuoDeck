@@ -99,6 +99,7 @@ public enum StreamMessageKind: UInt8 {
     case agentEvent = 47     // host → device: JSON AgentWireEvent (live step/tool/done/error).
     case agentConfig = 48    // host → device: JSON AgentConfigSnapshot (paired sessions only).
     case automationActivity = 49 // host → paired device: a small, content-free GUI activity marker.
+    case agentConversation = 50 // host → subscribed paired device: current Assistant conversation.
     case unknown = 255       // never sent: what parseHeader yields for a kind this build does not know
 }
 

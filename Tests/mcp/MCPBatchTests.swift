@@ -66,6 +66,17 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertFalse(AgentManager.requestsDesktop("Here’s how to open the app."))
     }
 
+    func testFastDesktopIntentsDoNotPromoteQuestionsOrQuotedCommands() {
+        typealias Intent = AgentManager.DesktopIntent
+        XCTAssertEqual(Intent.explicit(in: "Please empty the Trash."), .emptyTrash)
+        XCTAssertEqual(Intent.explicit(in: "Vacía la papelera"), .emptyTrash)
+        XCTAssertEqual(Intent.explicit(in: "Describe my Mac screen"), .describeScreen)
+        XCTAssertNil(Intent.explicit(in: "How do I empty the Trash?"))
+        XCTAssertNil(Intent.explicit(in: "Don't empty the Trash"))
+        XCTAssertNil(Intent.explicit(in: "I said “empty trash” yesterday"))
+        XCTAssertNil(Intent.explicit(in: "Open Calculator and empty the Trash"))
+    }
+
     func testNativeControlLeasePreventsOverlappingMCPInput() async throws {
         let server = makeServer()
         XCTAssertTrue(server.acquireDesktop())

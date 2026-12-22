@@ -305,6 +305,7 @@ final class StreamClient: ObservableObject {
     var automationFocus: (point: CGPoint, at: CFTimeInterval)?
     private var agentRunID: String?
     @Published var agentEvents: [AgentWireEvent] = []
+    @Published private(set) var agentConversation: AgentConversationSnapshot?
     @Published var agentConfig: AgentConfigSnapshot?
     @Published var agentRunning = false
     /// Unified Megawebs Account state (auth.megawebs.com) — optional; local mode is always free.
@@ -1168,27 +1169,32 @@ final class StreamClient: ObservableObject {
         let runID = UUID().uuidString
         agentRunID = runID
         agentRunning = true
-        agentEvents.append(AgentWireEvent(runID: runID, kind: "step", text: "You: \(trimmed)"))
+        if agentConfig?.supportsSharedConversation == true {
+            agentEvents.removeAll()
+        } else {
+            agentEvents.append(AgentWireEvent(runID: runID, kind: "step", text: "You: \(trimmed)"))
+        }
         sendAgentCommand(AgentCommand(action: .assistantPrompt, id: runID, text: trimmed))
     }
 
     func stopAgent() {
         guard agentRunID != nil else { return }
         sendAgentCommand(AgentCommand(action: .stop))
-        agentRunning = false
+        if agentConfig?.supportsSharedConversation != true { agentRunning = false }
     }
 
     func startAgentChat() {
         if agentConfig?.supportsUnifiedAssistant == true {
             sendAgentCommand(AgentCommand(action: .newChat))
         }
-        clearAgentConversation()
+        if agentConfig?.supportsSharedConversation != true { clearAgentConversation() }
     }
 
     private func clearAgentConversation() {
         agentRunID = nil
         agentRunning = false
         agentEvents.removeAll()
+        agentConversation = nil
     }
 
     // MARK: - Background keep-alive (R3)
@@ -4682,9 +4688,19 @@ final class StreamClient: ObservableObject {
                 self.agentEvents.append(ev)
                 if self.agentEvents.count > 200 { self.agentEvents.removeFirst(self.agentEvents.count - 200) }
                 if ev.kind == "done" || ev.kind == "error" {
-                    self.agentRunID = nil
-                    self.agentRunning = false
+                    self.agentRunID = self.agentConversation?.activeRunID
+                    self.agentRunning = self.agentRunID != nil
                 }
+            }
+        case .agentConversation:
+            guard let snapshot = Wire.decode(AgentConversationSnapshot.self, from: data) else { return }
+            let from = connection
+            DispatchQueue.main.async {
+                guard self.connection === from else { return }
+                if self.agentRunID != snapshot.activeRunID { self.agentEvents.removeAll() }
+                self.agentConversation = snapshot
+                self.agentRunID = snapshot.activeRunID
+                self.agentRunning = snapshot.activeRunID != nil
             }
         case .agentConfig:
             guard let cfg = Wire.decode(AgentConfigSnapshot.self, from: data) else { return }
@@ -4692,6 +4708,9 @@ final class StreamClient: ObservableObject {
             DispatchQueue.main.async {
                 guard self.connection === from else { return }
                 self.agentConfig = cfg
+                if cfg.supportsSharedConversation == true {
+                    self.sendAgentCommand(AgentCommand(action: .getConversation))
+                }
             }
         default:
             break // client → host kinds, and anything a newer host invents

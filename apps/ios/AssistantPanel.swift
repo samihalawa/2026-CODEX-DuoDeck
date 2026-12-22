@@ -50,7 +50,13 @@ struct AssistantPanel: View {
 
     private var lastEventText: String {
         if let last = client.agentEvents.last { return last.text }
-        return client.agentRunning ? "Working…" : "Assistant"
+        if client.agentRunning { return "Working…" }
+        return client.agentConversation?.turns.last?.text ?? "Assistant"
+    }
+
+    private var canChat: Bool {
+        guard let config = client.agentConfig, config.supportsUnifiedAssistant == true else { return false }
+        return config.supportsSharedConversation != true || client.agentConversation != nil
     }
 
     private var compactPill: some View {
@@ -104,7 +110,7 @@ struct AssistantPanel: View {
                 Button {
                     draft = ""
                     client.startAgentChat()
-                    inputFocused = client.agentConfig?.supportsUnifiedAssistant == true
+                    inputFocused = canChat
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .frame(width: 32, height: 32)
@@ -148,15 +154,28 @@ struct AssistantPanel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        if client.agentEvents.isEmpty {
-                            Text(client.agentConfig?.supportsUnifiedAssistant == true
+                        let turns = client.agentConversation?.turns ?? []
+                        if turns.isEmpty && client.agentEvents.isEmpty {
+                            Text(canChat
                                  ? "Ask a question or tell DuoDeck what to do on your Mac."
-                                 : "Assistant needs a paired Mac with DuoDeck Host 1.5.4 or later.")
+                                 : client.agentConfig == nil || client.agentConfig?.supportsSharedConversation == true
+                                    ? "Connecting to Assistant…"
+                                    : "Assistant needs a paired Mac with DuoDeck Host 1.5.4 or later.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 12)
                         }
-                        ForEach(Array(client.agentEvents.enumerated()), id: \.offset) { idx, ev in
+                        ForEach(turns) { turn in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(turn.fromUser ? "You" : "Assistant")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(turn.text).font(.footnote).textSelection(.enabled)
+                            }
+                            .id(turn.id)
+                        }
+                        let events = client.agentConversation == nil ? client.agentEvents : Array(client.agentEvents.suffix(1))
+                        ForEach(Array(events.enumerated()), id: \.offset) { idx, ev in
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: icon(for: ev.kind))
                                     .font(.caption)
@@ -174,9 +193,12 @@ struct AssistantPanel: View {
                     .padding(.vertical, 10)
                 }
                 .onChange(of: client.agentEvents.count) { _, count in
-                    if count > 0 {
+                    if client.agentConversation == nil, count > 0 {
                         withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
                     }
+                }
+                .onChange(of: client.agentConversation?.turns.last?.id, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
 
@@ -188,7 +210,7 @@ struct AssistantPanel: View {
                     .font(.subheadline)
                     .submitLabel(.send)
                     .focused($inputFocused)
-                    .disabled(client.agentConfig?.supportsUnifiedAssistant != true)
+                    .disabled(!canChat)
                     .onSubmit { sendDraft() }
                 Button {
                     sendDraft()
@@ -199,7 +221,7 @@ struct AssistantPanel: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.connected || client.agentRunning
-                          || client.agentConfig?.supportsUnifiedAssistant != true)
+                          || !canChat)
                 .accessibilityLabel("Send instruction")
             }
             .padding(.horizontal, 14)
@@ -227,7 +249,7 @@ struct AssistantPanel: View {
     private func sendDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, client.connected, !client.agentRunning,
-              client.agentConfig?.supportsUnifiedAssistant == true else { return }
+              canChat else { return }
         draft = ""
         client.sendAgentPrompt(trimmed)
     }

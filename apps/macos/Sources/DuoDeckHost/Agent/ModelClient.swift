@@ -107,7 +107,6 @@ package enum ModelClient {
                 ["role": "user", "content": userContent],
             ],
         ]
-
         if quickResponse, selection.source == .museLocal, selection.model == "glimmer_1_5" {
             payload["reasoning_effort"] = "low"
             if jpegData != nil { payload["max_tokens"] = 1024 }

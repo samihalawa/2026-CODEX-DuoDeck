@@ -9,8 +9,8 @@ struct MenuEntry: Equatable {
     enum Action: Equatable {
         case none
         case allowScreenRecording, allowAccessibility
-        /// Settings… (⌘,): the main window on the tab it was last on.
-        case showSettings
+        /// Chat with Assistant: the main window on Chat, its composer focused.
+        case showChat
         /// The main window on one tab (Away from Home, Devices, General).
         case showSettingsTab(SettingsTab)
         /// Pair iPhone or iPad…: a pairing window, or the open one brought forward.
@@ -38,7 +38,8 @@ struct MenuEntry: Equatable {
 }
 
 /// The status menu, top to bottom (MenuBarMenu): a disabled status line with its subtitle; what
-/// needs attention; a newer version; Pair iPhone or iPad…; Settings…; Quit DuoDeck Host. Standard
+/// needs attention; a newer version; Chat with Assistant; Pair iPhone or iPad…; Quit
+/// DuoDeck Host. Standard
 /// items only: titles are title case, subtitles sentence case.
 enum MenuBuilder {
     /// `update`: a newer release the update check found, and this DuoDeck Host's version: one item
@@ -65,8 +66,8 @@ enum MenuBuilder {
                                   subtitle: UpdatePolicy.menuSubtitle(running: update.running), action: .openUpdate(update.offer.url)))
         }
         menu.append(.separator)
+        menu.append(MenuEntry(kind: .item, title: "Chat with Assistant", action: .showChat))
         menu.append(MenuEntry(kind: .item, title: "Pair iPhone or iPad…", enabled: p.canPair, action: .showPairing))
-        menu.append(MenuEntry(kind: .item, title: "Settings…", key: ",", action: .showSettings))
         menu.append(.separator)
         menu.append(MenuEntry(kind: .item, title: "Quit DuoDeck Host", key: "q", action: .quit))
         return menu
@@ -184,7 +185,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .none: break
         case .allowScreenRecording: model.permissions.requestScreenRecording()
         case .allowAccessibility: model.permissions.requestAccessibility()
-        case .showSettings: model.showSettings?(nil)
+        case .showChat:
+            model.showSettings?(.chat)
+            NotificationCenter.default.post(name: .duoDeckFocusChatComposer, object: nil)
         case .showSettingsTab(let tab): model.showSettings?(tab)
         case .showPairing: model.pairDevice()
         case .showPairingRequest(let name, let showing): model.showPairingRequest(name: name, showing: showing)

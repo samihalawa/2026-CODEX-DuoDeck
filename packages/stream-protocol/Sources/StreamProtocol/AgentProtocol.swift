@@ -12,6 +12,7 @@ public struct AgentCommand: Codable, Equatable, Sendable {
         case newChat
         case stop
         case getConfig
+        case getConversation
         case setModel
         case setAllowAtLockScreen
         case setMCPEnabled
@@ -35,6 +36,29 @@ public struct AgentCommand: Codable, Equatable, Sendable {
         self.model = model
         self.customBaseURL = customBaseURL
         self.enabled = enabled
+    }
+}
+
+/// One in-memory transcript owned by the Mac and read by opted-in paired clients.
+public struct AgentConversationSnapshot: Codable, Equatable, Sendable {
+    public struct Turn: Codable, Equatable, Identifiable, Sendable {
+        public let id: UUID
+        public let fromUser: Bool
+        public let text: String
+
+        public init(id: UUID = UUID(), fromUser: Bool, text: String) {
+            self.id = id
+            self.fromUser = fromUser
+            self.text = text
+        }
+    }
+
+    public let turns: [Turn]
+    public let activeRunID: String?
+
+    public init(turns: [Turn], activeRunID: String?) {
+        self.turns = turns
+        self.activeRunID = activeRunID
     }
 }
 
@@ -88,11 +112,13 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
     public var running: Bool
     public var supportsChat: Bool?
     public var supportsUnifiedAssistant: Bool?
+    public var supportsSharedConversation: Bool?
     public var sources: [SourceItem]
 
     public init(mcpEnabled: Bool, relayStatus: String, mcpURL: String, allowAtLockScreen: Bool,
                 selectedSource: String, selectedModel: String, customBaseURL: String, running: Bool,
-                supportsChat: Bool? = nil, supportsUnifiedAssistant: Bool? = nil, sources: [SourceItem]) {
+                supportsChat: Bool? = nil, supportsUnifiedAssistant: Bool? = nil,
+                supportsSharedConversation: Bool? = nil, sources: [SourceItem]) {
         self.mcpEnabled = mcpEnabled
         self.relayStatus = relayStatus
         self.mcpURL = mcpURL
@@ -103,6 +129,7 @@ public struct AgentConfigSnapshot: Codable, Equatable, Sendable {
         self.running = running
         self.supportsChat = supportsChat
         self.supportsUnifiedAssistant = supportsUnifiedAssistant
+        self.supportsSharedConversation = supportsSharedConversation
         self.sources = sources
     }
 }

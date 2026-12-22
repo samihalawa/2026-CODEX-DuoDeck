@@ -2,13 +2,484 @@ import AppKit
 import DuoDeckHostCore
 import SwiftUI
 
-/// Native macOS Form for remote MCP control, AI model selection, and Assistant activity log.
+extension Notification.Name {
+    /// New Chat (⌘N), the status menu's chat item: the Chat tab's composer takes the keyboard.
+    static let duoDeckFocusChatComposer = Notification.Name("DuoDeckFocusChatComposer")
+}
+
+/// The main workspace's primary view: the full native DuoDeck Agent Chat, shared live with
+/// paired iPhones and iPads (AgentManager.conversation). Shows real-time agent steps/tools,
+/// quick prompts, rich Markdown turns, inline model switching, and a multi-line composer.
+/// Full MCP, API keys, and the 100-entry tool log live in Model & MCP (.assistant).
+struct ChatPane: View {
+    let model: AppModel
+    @ObservedObject private var agent = AgentManager.shared
+    @State private var draft = ""
+    @FocusState private var composerFocused: Bool
+
+    private static let workingID = "working"
+
+    private static let quickPrompts: [(title: String, prompt: String, symbol: String)] = [
+        ("What's on my screen?", "What's on my screen?", "macwindow"),
+        ("List open windows", "List my open windows and active app.", "rectangle.stack"),
+        ("Summarize this view", "Summarize what I'm looking at on my Mac.", "text.alignleft"),
+    ]
+
+    private var sourceInfo: AgentModelSourceInfo? {
+        agent.sources.first(where: { $0.id == agent.selection.source })
+    }
+
+    private var readySources: [AgentModelSourceInfo] {
+        agent.sources.filter { $0.state == "ready" }
+    }
+
+    private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            chatHeader
+            Divider()
+            transcript
+            Divider()
+            composer
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .onAppear {
+            composerFocused = true
+            if agent.sources.isEmpty { Task { await agent.refreshModels() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .duoDeckFocusChatComposer)) { _ in
+            composerFocused = true
+        }
+    }
+
+    // MARK: Header
+
+    private var chatHeader: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("DuoDeck Assistant")
+                    .font(.headline)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(relayColor)
+                        .frame(width: 6, height: 6)
+                    Text(headerSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            Spacer(minLength: 8)
+            Button {
+                startNewChat()
+            } label: {
+                Label("New Chat", systemImage: "square.and.pencil")
+            }
+            .controlSize(.small)
+            .help("New Chat (⌘N)")
+            .disabled(agent.conversation.isEmpty && !agent.isMacConversationRunning)
+
+            Button {
+                model.showSettings?(.assistant)
+            } label: {
+                Label("Model & MCP", systemImage: "cpu")
+            }
+            .controlSize(.small)
+            .help("Open Model & MCP configuration")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private var relayColor: Color {
+        switch agent.relayStatus {
+        case .connected: return .green
+        case .connecting: return .orange
+        case .offline: return .red
+        case .disabled: return .secondary
+        }
+    }
+
+    private var headerSubtitle: String {
+        let deviceText: String
+        if let first = model.presentation.devices.first {
+            deviceText = model.presentation.devices.count == 1
+                ? "Shared with \(first.title)"
+                : "Shared with \(model.presentation.devices.count) devices"
+        } else {
+            deviceText = "Shared with paired iPhone & iPad"
+        }
+        if agent.mcpEnabled {
+            return "\(deviceText) · MCP \(agent.relayStatus.label)"
+        }
+        return deviceText
+    }
+
+    // MARK: Transcript
+
+    @ViewBuilder private var transcript: some View {
+        if agent.conversation.isEmpty && !agent.runningPrompt {
+            VStack(spacing: 18) {
+                Spacer(minLength: 20)
+                Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 38))
+                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                VStack(spacing: 6) {
+                    Text("Ask DuoDeck")
+                        .font(.title2.weight(.semibold))
+                    Text("Ask a question, inspect what’s on screen, or tell DuoDeck what to do on this Mac.\nThis conversation stays live in sync with your paired iPhone and iPad.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 460)
+                }
+
+                if let info = sourceInfo, info.state != "ready" {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(info.note)
+                            .font(.caption)
+                            .lineLimit(2)
+                        Button("Configure…") { model.showSettings?(.assistant) }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.25)))
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(Self.quickPrompts, id: \.title) { item in
+                        Button {
+                            send(item.prompt)
+                        } label: {
+                            Label(item.title, systemImage: item.symbol)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(agent.runningPrompt)
+                    }
+                }
+                Spacer(minLength: 20)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(agent.conversation) { turn in
+                            ChatTurnRow(turn: turn).id(turn.id)
+                        }
+                        if agent.runningPrompt {
+                            LiveActivityCard(
+                                isMacRun: agent.isMacConversationRunning,
+                                events: agent.liveEvents,
+                                onStop: { agent.stopMacConversation() }
+                            )
+                            .id(Self.workingID)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: 820, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+                .defaultScrollAnchor(.bottom)
+                .onChange(of: agent.conversation.last?.id) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                }
+                .onChange(of: agent.runningPrompt) { _, running in
+                    if running { withAnimation { proxy.scrollTo(Self.workingID, anchor: .bottom) } }
+                }
+                .onChange(of: agent.liveEvents.count) { _, _ in
+                    if agent.runningPrompt {
+                        withAnimation { proxy.scrollTo(Self.workingID, anchor: .bottom) }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Composer
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Message", text: $draft, prompt: Text("Ask a question or tell DuoDeck what to do on this Mac…"), axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(1...8)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .focused($composerFocused)
+                    .onSubmit { sendDraft() }
+
+                HStack(spacing: 8) {
+                    modelPickerMenu
+                    if let info = sourceInfo, info.state != "ready" {
+                        Label(info.statusLabel, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if agent.isMacConversationRunning {
+                        Button {
+                            agent.stopMacConversation()
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                        }
+                        .controlSize(.small)
+                        .tint(.red)
+                        .keyboardShortcut(".", modifiers: .command)
+                    } else {
+                        Button(action: sendDraft) {
+                            Label("Send", systemImage: "arrow.up")
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(agent.runningPrompt || trimmedDraft.isEmpty)
+                        .help(agent.runningPrompt ? "Assistant is working from another device." : "Send (Return)")
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(composerFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.12), lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var modelPickerMenu: some View {
+        Menu {
+            if !readySources.isEmpty {
+                ForEach(readySources) { src in
+                    if !src.models.isEmpty {
+                        Section(src.name) {
+                            ForEach(src.models) { m in
+                                Button {
+                                    agent.selection.source = src.id
+                                    agent.selection.model = m.id
+                                } label: {
+                                    let label = m.size.map { "\(m.name) (\($0))" } ?? m.name
+                                    if agent.selection.source == src.id && agent.selection.model == m.id {
+                                        Label(label, systemImage: "checkmark")
+                                    } else {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+            Button("Refresh Models") {
+                Task { await agent.refreshModels() }
+            }
+            Button("Configure Model & MCP…") {
+                model.showSettings?(.assistant)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "cpu")
+                    .font(.caption2)
+                Text(modelLine)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var modelLine: String {
+        let name = sourceInfo?.models.first(where: { $0.id == agent.selection.model })?.name ?? agent.selection.model
+        return name.isEmpty ? agent.selection.source.displayName : "\(agent.selection.source.displayName) · \(name)"
+    }
+
+    private func sendDraft() {
+        let text = trimmedDraft
+        guard !text.isEmpty, !agent.runningPrompt else { return }
+        draft = ""
+        agent.sendMessage(text: text)
+    }
+
+    private func send(_ prompt: String) {
+        guard !agent.runningPrompt else { return }
+        draft = ""
+        agent.sendMessage(text: prompt)
+        composerFocused = true
+    }
+
+    private func startNewChat() {
+        draft = ""
+        agent.newChat()
+        composerFocused = true
+    }
+}
+
+/// Live progress card shown in the transcript while the Assistant is thinking or controlling the Mac.
+private struct LiveActivityCard: View {
+    let isMacRun: Bool
+    let events: [AgentStepEvent]
+    let onStop: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(isMacRun ? "Working on your Mac…" : "Working from another device…")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                if isMacRun {
+                    Button("Stop", action: onStop)
+                        .controlSize(.mini)
+                        .tint(.red)
+                }
+            }
+            if !events.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(events.suffix(8).enumerated()), id: \.offset) { _, ev in
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: stepSymbol(for: ev.kind))
+                                .font(.caption2)
+                                .foregroundStyle(stepColor(for: ev.kind))
+                                .frame(width: 14)
+                            Text(ev.text)
+                                .font(ev.kind == "tool" ? .system(.caption, design: .monospaced) : .caption)
+                                .foregroundStyle(ev.kind == "error" ? Color.red : Color.secondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    }
+
+    private func stepSymbol(for kind: String) -> String {
+        switch kind {
+        case "tool": return "cursorarrow.click"
+        case "control": return "display"
+        case "done": return "checkmark.circle.fill"
+        case "error": return "exclamationmark.triangle.fill"
+        default: return "ellipsis.bubble"
+        }
+    }
+
+    private func stepColor(for kind: String) -> Color {
+        switch kind {
+        case "tool": return .accentColor
+        case "done": return .green
+        case "error": return .red
+        default: return .secondary
+        }
+    }
+}
+
+/// One turn of the transcript: right-aligned subtle bubble for user, left-aligned assistant
+/// message with sparkle badge, inline Markdown rendering, selectable text, and Copy.
+private struct ChatTurnRow: View {
+    let turn: AgentManager.ConversationEntry
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            if turn.fromUser {
+                Spacer(minLength: 60)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(rendered)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24, height: 24)
+                    .background(Color.accentColor.opacity(0.12), in: Circle())
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text("DuoDeck")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            copyTurn()
+                        } label: {
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                    }
+                    Text(rendered)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer(minLength: 24)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Copy", action: copyTurn)
+        }
+    }
+
+    private func copyTurn() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(turn.text, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            copied = false
+        }
+    }
+
+    private var rendered: AttributedString {
+        guard !turn.fromUser else { return AttributedString(turn.text) }
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: turn.text, options: options)) ?? AttributedString(turn.text)
+    }
+}
+
+/// The Assistant tab: remote control (MCP), the AI model, and the tool activity log. The
+/// conversation itself is the Chat tab's (ChatPane).
 struct AssistantPane: View {
     @ObservedObject private var agent = AgentManager.shared
     @State private var confirmRotate = false
     @State private var confirmRevoke = false
     @State private var copiedLabel: String?
-    @State private var draft = ""
 
     private var selectedSourceInfo: AgentModelSourceInfo? {
         agent.sources.first(where: { $0.id == agent.selection.source })
@@ -16,59 +487,6 @@ struct AssistantPane: View {
 
     var body: some View {
         Form {
-            Section {
-                if agent.conversation.isEmpty {
-                    Text("Ask a question or tell DuoDeck what to do on this Mac.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ForEach(agent.conversation) { entry in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.fromUser ? "You" : "DuoDeck")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                        Text(entry.text).textSelection(.enabled)
-                                    }
-                                    .id(entry.id)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 180)
-                        .onChange(of: agent.conversation.last?.id) { _, id in
-                            if let id { proxy.scrollTo(id, anchor: .bottom) }
-                        }
-                    }
-                }
-                HStack {
-                    TextField("Message Assistant", text: $draft, prompt: Text("Ask a question or control this Mac…"))
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(sendDraft)
-                    if agent.isMacConversationRunning {
-                        ProgressView().controlSize(.small)
-                        Button("Stop") { agent.stopMacConversation() }
-                    } else {
-                        Button("Send", action: sendDraft)
-                            .disabled(agent.runningPrompt || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .help(agent.runningPrompt ? "Assistant is working from another device." : "Send message")
-                    }
-                }
-            } header: {
-                HStack {
-                    Text("Assistant")
-                    Spacer()
-                    Button {
-                        draft = ""
-                        agent.newChat()
-                    } label: {
-                        Label("New Chat", systemImage: "square.and.pencil")
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
             Section {
                 Toggle("Enable Remote Control (MCP)", isOn: $agent.mcpEnabled)
                 LabeledContent("Relay Status") {
@@ -222,13 +640,6 @@ struct AssistantPane: View {
         } message: {
             Text("Remote control will turn off and the stored token will be deleted from the Keychain.")
         }
-    }
-
-    private func sendDraft() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !agent.runningPrompt else { return }
-        draft = ""
-        agent.sendMessage(text: text)
     }
 
     private var statusColor: Color {

@@ -24,6 +24,8 @@ enum MainMenu {
         app.addItem(withTitle: "Quit DuoDeck Host", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu(in: main, title: "File")
+        file.addItem(withTitle: "New Chat", action: #selector(AppDelegate.newChat(_:)), keyEquivalent: "n")
+        file.addItem(.separator())
         let pair = file.addItem(withTitle: "Pair iPhone or iPad…", action: #selector(AppDelegate.pairDevice(_:)), keyEquivalent: "p")
         pair.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())

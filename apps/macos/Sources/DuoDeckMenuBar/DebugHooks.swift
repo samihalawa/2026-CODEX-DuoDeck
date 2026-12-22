@@ -398,12 +398,13 @@ enum DebugHooks {
                        appearance: appearance, to: out.appendingPathComponent("pane-\(tab.rawValue)-\(name).png"))
             }
         }
-        // The older routes select the tab that holds their section.
-        let navigation = SettingsTabController(model: model)
-        precondition(navigation.tabViewItems.count == SettingsTab.navigationTabs.count)
+        // The older routes select the sidebar item that holds their section.
+        let navigation = WorkspaceNavigator(initial: .chat)
+        precondition(SettingsTab.navigationTabs.count == 1 + SettingsTab.configurationTabs.count)
         for route in SettingsTab.allCases {
             navigation.select(route)
-            precondition(navigation.current == route, "Settings route changed: \(route.rawValue)")
+            precondition(navigation.route == route, "Settings route changed: \(route.rawValue)")
+            precondition(navigation.sidebarSelection == route.navigationGroup, "Sidebar group mismatch: \(route.rawValue)")
         }
         for sample in devicesPaneSamples() {
             let pane = DevicesPane(status: sample.status, connected: sample.name == "required" ? ["iPad (iPad14,1)"] : [],

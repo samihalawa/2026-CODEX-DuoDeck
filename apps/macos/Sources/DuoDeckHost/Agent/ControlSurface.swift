@@ -323,20 +323,23 @@ package final class ControlSurface: @unchecked Sendable {
         }
     }
 
-    package func pressKeys(_ chord: String) async throws {
+    package func pressKeys(_ chord: String, targetPID: pid_t? = nil) async throws {
         try checkAllowed()
+        try Task.checkCancellation()
         guard let (keyCode, flags) = Self.parseKeyChord(chord) else {
             throw SurfaceError.invalidKeys("Unrecognized key or modifier")
         }
         report(.typing)
         if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
             down.flags = flags
-            down.post(tap: .cghidEventTap)
+            if let targetPID { down.postToPid(targetPID) }
+            else { down.post(tap: .cghidEventTap) }
         }
         try? await Task.sleep(for: .milliseconds(25))
         if let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
             up.flags = flags
-            up.post(tap: .cghidEventTap)
+            if let targetPID { up.postToPid(targetPID) }
+            else { up.post(tap: .cghidEventTap) }
         }
     }
 

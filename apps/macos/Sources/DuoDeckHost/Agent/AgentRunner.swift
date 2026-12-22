@@ -129,12 +129,17 @@ package final class AgentRunner: @unchecked Sendable {
             - {"thought":"...","action":"wait","seconds":1}
             - {"thought":"...","action":"done","answer":"short summary of what was achieved"}
             - {"thought":"...","action":"fail","answer":"why it could not be done"}
-            Never echo passwords in thoughts or answers. Use the current screenshot to confirm the requested outcome. Wait only when the screen shows an ongoing transition.
+            Never echo passwords in thoughts or answers. Use visible controls or a shortcut you know applies to the foreground app.
+            Never guess a shortcut or open Help when the task does not ask for Help. If a click or shortcut opens an unrelated surface,
+            recover once using a visible control, then stop if the target is still unavailable. For read-only requests, answer with done
+            from the screenshot without clicking or typing. Use the current screenshot to confirm any claimed outcome.
+            Wait only when the screen shows an ongoing transition.
             """
 
         }
 
         var lastShot: ControlSurface.Screenshot?
+        var invalidReplies = 0
         for step in 1...Self.maxSteps {
             if Task.isCancelled || isCancelled(runID) {
                 let msg = "Stopped by user."
@@ -180,10 +185,17 @@ package final class AgentRunner: @unchecked Sendable {
 
             guard let action = Self.parseJSONObject(rawReply),
                   let kind = (action["action"] as? String)?.lowercased() else {
+                invalidReplies += 1
+                if invalidReplies >= 2 {
+                    let message = "The selected model didn’t return a usable desktop action."
+                    onEvent(AgentStepEvent(runID: runID, kind: "error", text: message))
+                    return (message, history, shot, false)
+                }
                 history.append("Step \(step): unparseable reply")
                 onEvent(AgentStepEvent(runID: runID, kind: "step", text: "Step \(step): retrying (invalid JSON)"))
                 continue
             }
+            invalidReplies = 0
 
             let normalized = ModelClient.usesNormalized1000Coords(selection)
             let thought = (action["thought"] as? String) ?? ""

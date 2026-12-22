@@ -4,10 +4,12 @@ import DuoDeckHostCore
 
 /// The main window's tabs, in the toolbar's order, and the older routes that open a section of one.
 enum SettingsTab: String, CaseIterable {
-    case general, devices, streaming, network, assistant, advanced, virtualDisplay, permissions, remoteAccess
+    case chat, general, devices, streaming, network, assistant, advanced, virtualDisplay, permissions, remoteAccess
 
     /// The saved raw routes stay stable; an older route opens the tab that now holds its section.
-    static let navigationTabs: [Self] = [.general, .devices, .streaming, .network, .assistant, .advanced]
+    /// Chat comes first: the window is chat-first, and the Assistant tab keeps the model, MCP and
+    /// tool settings apart from the conversation.
+    static let navigationTabs: [Self] = [.chat, .general, .devices, .streaming, .network, .assistant, .advanced]
 
     var navigationGroup: Self {
         switch self {
@@ -20,11 +22,12 @@ enum SettingsTab: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .chat: "Chat"
         case .general: "General"
         case .devices: "Devices"
         case .streaming: "Streaming"
         case .network: "Network"
-        case .assistant: "Assistant"
+        case .assistant: "Model & MCP"
         case .advanced: "Advanced"
         case .virtualDisplay: "Display"
         case .permissions: "Permissions"
@@ -34,49 +37,97 @@ enum SettingsTab: String, CaseIterable {
 
     var symbol: String {
         switch self {
+        case .chat: "bubble.left.and.text.bubble.right"
         case .general: "gearshape"
         case .devices: "ipad.and.iphone"
         case .streaming: "play.rectangle"
         case .network: "network"
-        case .assistant: "text.bubble"
+        case .assistant: "cpu"
         case .advanced: "slider.horizontal.3"
         case .virtualDisplay: "display"
         case .permissions: "lock.shield"
         case .remoteAccess: "globe"
         }
     }
+
+    static let configurationTabs: [Self] = [.general, .devices, .streaming, .network, .assistant, .advanced]
 }
 
-/// DuoDeck Host's one main window: what launch, the Dock icon, ⌘0 and Settings… (⌘,) show. Its size
-/// belongs to the user and survives navigation and reopening (the autosave name is the one people's
-/// windows were saved under). The Settings routes are the single navigation path for the app, Dock,
-/// and menus.
+/// Shared selection state for the main window's sidebar workspace. Keeps the exact route
+/// (including older sub-routes like `.permissions`, `.virtualDisplay`, `.remoteAccess`) while
+/// highlighting the matching sidebar item.
+@MainActor
+@Observable
+final class WorkspaceNavigator {
+    private(set) var route: SettingsTab
+    var onUserSelect: ((SettingsTab) -> Void)?
+
+    init(initial: SettingsTab = .chat) {
+        self.route = initial
+    }
+
+    var sidebarSelection: SettingsTab {
+        get { route.navigationGroup }
+        set {
+            guard newValue != route.navigationGroup || route != newValue else { return }
+            route = newValue.navigationGroup
+            onUserSelect?(route)
+        }
+    }
+
+    func select(_ tab: SettingsTab) {
+        route = tab
+    }
+}
+
+/// DuoDeck Host's primary native macOS workspace: a sidebar-driven app window with Agent Chat
+/// first, shared live with paired iPhone/iPad, and all Mac configuration in the same window.
+/// Its size belongs to the user and survives navigation and reopening.
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let model: AppModel
-    private let tabs: SettingsTabController
+    private let navigator: WorkspaceNavigator
+    private let hostController: NSHostingController<MainWorkspaceView>
     private var releaseWatch: Timer?
     private static let frameName = "DuoDeckMainWindow"
 
     init(model: AppModel) {
         self.model = model
-        tabs = SettingsTabController(model: model)
-        let window = NSWindow(contentViewController: tabs)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let nav = WorkspaceNavigator(initial: model.settings.settingsTab)
+        self.navigator = nav
+        let root = MainWorkspaceView(model: model, navigator: nav)
+        let host = NSHostingController(rootView: root)
+        host.sizingOptions = []
+        self.hostController = host
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.title = "DuoDeck Host"
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenPrimary])
-        window.contentMinSize = NSSize(width: 560, height: 360)
-        window.setContentSize(NSSize(width: 760, height: 620))
+        window.contentMinSize = NSSize(width: 700, height: 460)
+        window.setContentSize(NSSize(width: 920, height: 640))
         super.init(window: window)
         window.delegate = self
-        if !window.setFrameUsingName(Self.frameName) { window.center() }
+        if !window.setFrameUsingName(Self.frameName) {
+            window.center()
+        } else {
+            let currentContent = window.contentRect(forFrameRect: window.frame).size
+            if currentContent.width < 700 || currentContent.height < 460 {
+                window.setContentSize(NSSize(width: max(currentContent.width, 920), height: max(currentContent.height, 640)))
+            }
+        }
         window.setFrameAutosaveName(Self.frameName)
         refit()
-        tabs.onSelect = { [weak self] in
-            self?.window?.title = "DuoDeck Host"
+        nav.onUserSelect = { [weak self] tab in
+            guard let self else { return }
+            self.window?.title = "DuoDeck Host"
+            guard self.window?.isVisible == true else { return }
+            self.model.settings.settingsTab = tab
+            self.model.visibleSettingsTab = tab
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged(_:)),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -86,18 +137,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     func show(tab: SettingsTab?) {
-        tabs.select(tab ?? model.settings.settingsTab)
+        let target = tab ?? model.settings.settingsTab
+        navigator.select(target)
         guard let window else { return }
         window.title = "DuoDeck Host"
-        model.settings.settingsTab = tabs.current
-        model.visibleSettingsTab = tabs.current
+        model.settings.settingsTab = target
+        model.visibleSettingsTab = target
         refit()
         WindowPlacement.bringForward(window)
         window.layoutIfNeeded()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // Dismissing setup stops the automatic jump to Permissions, not the host or its main window.
         model.permissions.refresh()
         if !model.permissions.allGranted { model.settings.permissionsOnboardingDismissed = true }
         return true
@@ -105,7 +156,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) { model.visibleSettingsTab = nil }
     func windowDidMiniaturize(_ notification: Notification) { model.visibleSettingsTab = nil }
-    func windowDidDeminiaturize(_ notification: Notification) { model.visibleSettingsTab = tabs.current }
+    func windowDidDeminiaturize(_ notification: Notification) { model.visibleSettingsTab = navigator.route }
 
     /// Zoom uses the usable display area; the green button also supports native full screen.
     func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
@@ -117,8 +168,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { refit() }
     @objc private func screensChanged(_ notification: Notification) { refit() }
 
-    /// Keep a restored/resized window reachable after a display change. Do not fight a live drag
-    /// or native full-screen transition, and never resize the window merely because its tab changed.
     private func refit() {
         guard let window, !window.styleMask.contains(.fullScreen), !window.inLiveResize,
               let visible = fitVisibleFrame() else { return }
@@ -145,7 +194,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         releaseWatch = timer
     }
 
-    /// The app must stay on a real display, never on the virtual display used for a streamed window.
     private func fitVisibleFrame() -> CGRect? {
         let screens = NSScreen.screens
         let ids = screens.map(Self.displayID)
@@ -163,19 +211,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: TEST ONLY (-DuoDeckSettingsAfter, -DuoDeckSettingsShot)
 
-    /// The window as it stands, on one line: its frame, content and chrome, the pane's whole height
-    /// and how much of it shows (the Form's scroll view), the visible frame it fits in, the cap, and
-    /// the room left above and below it.
     func fitReport() -> String {
         guard let window else { return "no window" }
         func n(_ v: CGFloat) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }
         func r(_ rect: CGRect) -> String { "\(n(rect.minX)),\(n(rect.minY)) \(n(rect.width))×\(n(rect.height))" }
         let frame = window.frame
         let content = window.contentRect(forFrameRect: frame).height
-        let host = tabs.tabViewItems[max(0, tabs.selectedTabViewItemIndex)].viewController
-        let pane = host?.view.bounds.height ?? 0
+        let pane = hostController.view.bounds.height
         var shows = "no scroll view"
-        if let scroll = host.flatMap({ Self.firstScrollView(in: $0.view) }) {
+        if let scroll = Self.firstScrollView(in: hostController.view) {
             let clip = scroll.contentView.bounds, document = scroll.documentView?.frame.height ?? 0
             shows = "shows \(n(clip.height)) of \(n(document))" + (document > clip.height + 0.5 ? ", scrolls" : "")
                 + (clip.minY > 0.5 ? " (scrolled \(n(clip.minY)))" : "")
@@ -188,15 +232,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 + "; \(n(frame.minY - used.minY)) pt over its bottom, \(n(used.maxY - frame.maxY)) under its top"
         }
         let available = fitVisibleFrame().map { SettingsWindowFit.contentLimit(visible: $0, chrome: frame.height - content) } ?? content
-        return "\(tabs.current.title): window \(r(frame)) (content \(n(content)), chrome \(n(frame.height - content))); "
+        return "\(navigator.route.title): window \(r(frame)) (content \(n(content)), chrome \(n(frame.height - content))); "
             + "pane \(n(pane)) tall, \(shows); available content \(n(available)); \(screen)\(window.isVisible ? "" : "; not on screen")"
     }
 
-    /// Scrolls the pane's Form to its last row, as a scroll to the end would: what a capped pane hides
-    /// below the window can be reached.
     func scrollPaneToEnd() -> Bool {
-        guard let host = tabs.tabViewItems[max(0, tabs.selectedTabViewItemIndex)].viewController,
-              let scroll = Self.firstScrollView(in: host.view), let document = scroll.documentView else { return false }
+        guard let scroll = Self.firstScrollView(in: hostController.view), let document = scroll.documentView else { return false }
         let clip = scroll.contentView
         let end = max(0, document.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: document.isFlipped ? end : 0))
@@ -204,7 +245,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         return true
     }
 
-    /// Writes the window, its title bar and toolbar included, as cacheDisplay draws them.
     func writeShot(to url: URL) -> Bool {
         guard let frameView = window?.contentView?.superview,
               let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else { return false }
@@ -219,64 +259,123 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// One hosting controller per navigation group. The containing window controls the size;
-/// content scrolls within it instead of changing the window whenever a section opens.
-@MainActor
-final class SettingsTabController: NSTabViewController {
-    private let model: AppModel
-    /// The route last asked for (an older route names a section inside its tab), until the user
-    /// picks a tab in the toolbar.
-    private var route: SettingsTab?
-    private var selecting = false
-    /// Every selection, including programmatic navigation, keeps the app title consistent.
-    var onSelect: (() -> Void)?
+/// The main native macOS workspace: left sidebar with Chat + Configuration, right detail area
+/// showing either the full-bleed Agent Chat or the selected configuration pane.
+struct MainWorkspaceView: View {
+    let model: AppModel
+    @Bindable var navigator: WorkspaceNavigator
+    @ObservedObject private var agent = AgentManager.shared
 
-    init(model: AppModel) {
-        self.model = model
-        super.init(nibName: nil, bundle: nil)
-        tabStyle = .toolbar
-        for tab in SettingsTab.navigationTabs {
-            let host = NSHostingController(rootView: SettingsPane(tab: tab, model: model))
-            host.sizingOptions = []
-            host.title = tab.title
-            let item = NSTabViewItem(viewController: host)
-            item.label = tab.title
-            item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
-            item.identifier = tab.rawValue
-            addTabViewItem(item)
+    var body: some View {
+        NavigationSplitView {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    if let icon = NSApp.applicationIconImage {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 24, height: 24)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("DuoDeck")
+                            .font(.headline)
+                        Text("Host \(AppModel.version)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+
+                List(selection: Binding(
+                    get: { navigator.sidebarSelection },
+                    set: { if let tab = $0 { navigator.sidebarSelection = tab } }
+                )) {
+                    Section {
+                        sidebarRow(.chat, badge: agent.runningPrompt)
+                    }
+                    Section("Configuration") {
+                        ForEach(SettingsTab.configurationTabs, id: \.self) { tab in
+                            sidebarRow(tab, badge: false)
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+
+                Divider()
+                sidebarFooter
+            }
+            .navigationSplitViewColumnWidth(min: 196, ideal: 216, max: 260)
+        } detail: {
+            SettingsPane(tab: navigator.route, model: model)
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not from a nib") }
-
-    var current: SettingsTab {
-        let index = max(0, selectedTabViewItemIndex)
-        let group = (tabViewItems[index].identifier as? String).flatMap(SettingsTab.init(rawValue:)) ?? .general
-        if let route, route.navigationGroup == group { return route }
-        return group
-    }
-
-    func select(_ tab: SettingsTab) {
-        route = tab
-        selecting = true
-        defer { selecting = false }
-        if let index = tabViewItems.firstIndex(where: { ($0.identifier as? String) == tab.navigationGroup.rawValue }) {
-            selectedTabViewItemIndex = index
+    private func sidebarRow(_ tab: SettingsTab, badge: Bool) -> some View {
+        Label {
+            HStack {
+                Text(tab.title)
+                Spacer(minLength: 4)
+                if badge {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+            }
+        } icon: {
+            Image(systemName: tab.symbol)
         }
+        .tag(tab)
     }
 
-    /// A tab the user picked. Only while the window is on screen: NSTabViewController also
-    /// selects its first tab when `NSWindow(contentViewController:)` loads it, before `show`
-    /// has read the saved tab, and saving that would reopen the window on General every launch.
-    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        super.tabView(tabView, didSelect: tabViewItem)
-        if !selecting { route = nil }
-        onSelect?()
-        guard view.window?.isVisible == true else { return }
-        let tab = current
-        model.settings.settingsTab = tab
-        model.visibleSettingsTab = tab
+    private var sidebarFooter: some View {
+        let presentation = model.presentation
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusDotColor(for: presentation))
+                    .frame(width: 7, height: 7)
+                Text(presentation.header)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            if let subtitle = presentation.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            if !presentation.devices.isEmpty {
+                Text(presentation.devices.map(\.title).joined(separator: ", "))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Button {
+                model.pairDevice()
+            } label: {
+                Label("Pair Device…", systemImage: "qrcode")
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
+            .disabled(!presentation.canPair)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func statusDotColor(for p: StatusPresentation) -> Color {
+        if !p.attention.isEmpty { return .orange }
+        switch p.glyph {
+        case .connected, .streaming: return .green
+        case .idle: return .accentColor
+        case .attention: return .orange
+        }
     }
 }
 

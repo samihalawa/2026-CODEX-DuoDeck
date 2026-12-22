@@ -1,9 +1,8 @@
 import AppKit
 import DuoDeckHostCore
-import DuoDeckHostCore
 
-/// DuoDeck Host is a normal Mac app with one main window (DuoDeck Host, its settings in toolbar
-/// tabs) and a status item.
+/// DuoDeck Host is a normal Mac app with one main window (DuoDeck Host: Chat first, then its
+/// settings in toolbar tabs) and a status item.
 /// Its host keeps serving paired devices when the window closes; Quit ends the host through
 /// the existing orderly shutdown path.
 ///
@@ -61,7 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         model.settings.onPairingWindowSharingChange = { [weak self] in self?.pairingWindow?.applySharing() }
         // UI-only lifecycle checks stop here, before listeners, capture, identity, or pairing start.
         ApplicationLifecycleCheck.runIfAsked(delegate: self, model: model)
-        showSettings(tab: nil)
+        // Chat-first: launch opens the conversation (onboarding still moves to General when a
+        // permission is missing); the Dock and ⌘0 reopen the tab last used.
+        showSettings(tab: .chat)
         // Always, not only with the virtual display on: Settings can turn it on at any time, and a
         // kill must then still put the streamed window back.
         HostShutdown.install { [model] in model.coordinator }
@@ -83,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let menu = NSMenu()
         let open = menu.addItem(withTitle: "Show DuoDeck Host", action: #selector(showMainWindow(_:)), keyEquivalent: "")
         open.target = self
+        let chat = menu.addItem(withTitle: "New Chat", action: #selector(newChat(_:)), keyEquivalent: "")
+        chat.target = self
         let pair = menu.addItem(withTitle: "Pair iPhone or iPad…", action: #selector(pairDevice(_:)), keyEquivalent: "")
         pair.target = self
         pair.isEnabled = model.presentation.canPair
@@ -146,6 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func pairDevice(_ sender: Any?) { model.pairDevice() }
 
+    /// New Chat (⌘N): a fresh shared conversation (a run in progress on this Mac stops), the Chat
+    /// tab in front, and its composer taking the keyboard.
+    @objc func newChat(_ sender: Any?) {
+        AgentManager.shared.newChat()
+        showChat()
+    }
+
+    /// The Chat tab in front with its composer focused (the status menu's Chat item too).
+    func showChat() {
+        showSettings(tab: .chat)
+        NotificationCenter.default.post(name: .duoDeckFocusChatComposer, object: nil)
+    }
+
     @objc func showLogWindow(_ sender: Any?) { showLog() }
 
     @objc func showSection(_ sender: NSMenuItem) {
@@ -157,9 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if let url = URL(string: "https://duodeck.megawebs.com/support") { NSWorkspace.shared.open(url) }
     }
 
-    /// Settings… (⌘,) brings the main window forward.
+    /// Settings… (⌘,) opens Mac-specific preferences in the same main window.
     @objc func showSettings(_ sender: Any?) {
-        showSettings(tab: nil)
+        showSettings(tab: .general)
     }
 
     func showSettings(tab: SettingsTab?) {

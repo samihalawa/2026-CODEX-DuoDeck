@@ -1645,6 +1645,15 @@ package final class StreamCoordinator {
                                         isKeyframe: false, payload: Wire.encode(wire))
             server.send(message, to: connection)
         }
+        agent.onConversationChange = { [weak self] snapshot, subscribers in
+            guard let self, !subscribers.isEmpty else { return }
+            let message = StreamMessage(kind: .agentConversation, timestamp: Date().timeIntervalSince1970,
+                                        isKeyframe: false, payload: Wire.encode(snapshot))
+            server.send(each: subscribers.compactMap { id in
+                guard self.sessionPaired(id), let connection = self.connections[id] else { return nil }
+                return (connection, message)
+            })
+        }
         agent.surface.setActivityObserver { [weak self] action, point in
             Task { @MainActor in self?.sendAutomationActivity(action, at: point) }
         }
@@ -1696,6 +1705,8 @@ package final class StreamCoordinator {
             AgentManager.shared.stopDeviceRun(id)
         case .getConfig:
             sendAgentConfig(to: connection)
+        case .getConversation:
+            AgentManager.shared.subscribeToConversation(id)
         case .setModel:
             if let srcRaw = cmd.source, let src = AgentModelSourceID(rawValue: srcRaw) {
                 AgentManager.shared.selection.source = src
@@ -1732,6 +1743,7 @@ package final class StreamCoordinator {
             running: mgr.isRunning(for: ObjectIdentifier(connection)),
             supportsChat: true,
             supportsUnifiedAssistant: true,
+            supportsSharedConversation: true,
             sources: mgr.sources.map { src in
                 AgentConfigSnapshot.SourceItem(
                     id: src.id.rawValue,

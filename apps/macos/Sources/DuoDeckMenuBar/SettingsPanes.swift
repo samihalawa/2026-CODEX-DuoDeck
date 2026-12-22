@@ -20,19 +20,16 @@ struct SettingsPane: View {
 
     var body: some View {
         Group {
-            switch tab.navigationGroup {
-            case .devices: LiveDevicesPane(model: model, settings: model.settings)
-            case .streaming: StreamingPane(model: model, settings: model.settings)
-            case .network: LiveNetworkPane(model: model, settings: model.settings)
-            case .assistant: AssistantPane()
-            case .advanced: AdvancedPane(model: model)
-            default: GeneralPane(model: model, settings: model.settings, previewUpdates: previewUpdates,
-                                 previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)
+            if tab.navigationGroup == .chat {
+                // The conversation uses the whole window: a transcript above a composer, no Form column.
+                ChatPane(model: model)
+            } else {
+                form
+                    .formStyle(.grouped)
+                    .frame(maxWidth: 620)
             }
         }
-        .formStyle(.grouped)
-        .frame(maxWidth: 620)
-        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+        .frame(minWidth: 460, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
         // Permissions and the login item change behind DuoDeck Host's back, in System Settings. Re-read
         // them once a second, only while General or Advanced is on screen, and when DuoDeck Host
         // becomes active; an idle app with its window closed wakes for nothing. The other tabs follow
@@ -53,6 +50,19 @@ struct SettingsPane: View {
             model.loginItem.refresh()
             // Back from Terminal with the command run: General's firewall line follows.
             if model.visibleSettingsTab?.navigationGroup == tab, tab == .general { model.coordinator?.checkFirewall() }
+        }
+    }
+
+    /// The settings tabs, each a grouped Form in the 620 pt column.
+    @ViewBuilder private var form: some View {
+        switch tab.navigationGroup {
+        case .devices: LiveDevicesPane(model: model, settings: model.settings)
+        case .streaming: StreamingPane(model: model, settings: model.settings)
+        case .network: LiveNetworkPane(model: model, settings: model.settings)
+        case .assistant: AssistantPane()
+        case .advanced: AdvancedPane(model: model)
+        default: GeneralPane(model: model, settings: model.settings, previewUpdates: previewUpdates,
+                             previewClipboardAccess: previewClipboardAccess, previewFirewall: previewFirewall)
         }
     }
 }
