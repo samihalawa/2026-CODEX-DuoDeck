@@ -274,6 +274,7 @@ h1, h2, h3, p { margin: 0; }
   line-height: 44px;
   letter-spacing: -0.03em;
   font-weight: 700;
+  text-wrap: balance;
 }
 .hero p { max-width: 620px; color: var(--ng-label-secondary); }
 .hero-actions {
@@ -283,6 +284,7 @@ h1, h2, h3, p { margin: 0; }
   align-self: stretch;
 }
 @media (min-width: 768px) {
+  .hero { padding-top: var(--space-12); }
   .hero h1 { font-size: 56px; line-height: 60px; }
   .hero-actions { flex-direction: row; align-self: center; }
 }
