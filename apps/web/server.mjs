@@ -52,6 +52,10 @@ const hostsByHash = new Map();   // sha256Hex -> WebSocket
 const hostsByUserId = new Map(); // auth.megawebs.com userId -> WebSocket
 const pendingRPC = new Map();    // rpcId -> { resolve, timer, hash }
 const rateBuckets = new Map();   // key -> { count, windowStart }
+const streamLeases = new Map();  // sha256Hex(lease) -> { routeKey, token, expiresAt, hostWs }
+const activeStreams = new Map(); // routeKey -> { abort, token }
+const STREAM_LEASE_TTL_MS = 60_000;
+const MAX_STREAM_LEASES = 64;
 
 let jwksCache = { keys: [], fetchedAt: 0 };
 async function getAuthJwks() {
@@ -155,6 +159,7 @@ const STATIC_MCP_INSTRUCTIONS = "Start with a screenshot if you need the current
 const DESKTOP_UI = "ui://duodeck/desktop.html";
 const DESKTOP_MIME = "text/html;profile=mcp-app";
 const DESKTOP_RESOURCE = { uri: DESKTOP_UI, name: "DuoDeck Desktop", mimeType: DESKTOP_MIME };
+const bundleOption = { type: "string", enum: ["", "com.google.antigravity", "com.apple.Safari", "com.google.Chrome", "com.openai.codex", "com.anthropic.claudefordesktop", "com.agentsai.duodeck.host"] };
 const DESKTOP_TOOLS = [
   { name: "open_desktop", description: "Open a live read-only desktop preview beside the chat.",
     inputSchema: { type: "object", properties: {} },
@@ -166,7 +171,14 @@ const DESKTOP_TOOLS = [
     outputSchema: { type: "object", properties: { pointer: { type: "object", properties: {
       x: { type: "number", minimum: 0, maximum: 1 }, y: { type: "number", minimum: 0, maximum: 1 },
     }, required: ["x", "y"] } } },
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: { type: "object", properties: { exclude_bundle_id: bundleOption } },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] } } },
+  { name: "desktop_stream", description: "Start or stop a short-lived continuous desktop video stream lease.",
+    inputSchema: { type: "object", properties: {
+      action: { type: "string", enum: ["start", "stop"] },
+      lease: { type: "string" }, exclude_bundle_id: bundleOption,
+    }, required: ["action"] },
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] } } },
 ];
@@ -447,7 +459,7 @@ async function handleMcpRequest(req, res, pathname) {
       }
       const html = await readFile(join(root, "desktop-view.html"), "utf8");
       complete({ contents: [{ ...DESKTOP_RESOURCE, text: html,
-        _meta: { ui: { csp: { resourceDomains: [], connectDomains: [] } } } }] });
+        _meta: { ui: { csp: { resourceDomains: [PUBLIC_ORIGIN], connectDomains: [PUBLIC_ORIGIN] } } } }] });
       return;
     }
     if (body?.method === "tools/call" && body.params?.name === "open_desktop") {
@@ -472,40 +484,68 @@ async function handleMcpRequest(req, res, pathname) {
   }
 
   const tool = body?.method === "tools/call" ? body?.params?.name : null;
-  // These tools can wait for a local model to start and then process a screen image.
-  const timeoutMs = tool === "act" ? 180_000 : (tool === "ask" || tool === "locate") ? 120_000 : 30_000;
-  const rpcId = crypto.randomUUID();
-
-  const resultPromise = new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      pendingRPC.delete(rpcId);
-      resolve({
+  const requestedBundle = body?.params?.arguments?.exclude_bundle_id;
+  const excludedBundle = bundleOption.enum.includes(requestedBundle) ? requestedBundle : "";
+  if (tool === "desktop_stream") {
+    const args = body?.params?.arguments || {};
+    const action = args.action;
+    const id = body?.id ?? null;
+    if (action === "stop") {
+      const lHash = typeof args.lease === "string" && args.lease ? sha256Hex(args.lease) : null;
+      if (lHash) {
+        const entry = streamLeases.get(lHash);
+        if (entry?.routeKey === hash) streamLeases.delete(lHash);
+      }
+      const active = activeStreams.get(hash);
+      if (lHash && active?.leaseHash === lHash) active.abort();
+      sendJson(res, 200, {
         jsonrpc: "2.0",
-        id: body?.id ?? null,
-        error: { code: -32003, message: "Mac host timed out responding to request." },
+        id,
+        result: { content: [{ type: "text", text: "Stream stopped." }], structuredContent: { active: false } },
       });
-    }, timeoutMs);
-    pendingRPC.set(rpcId, { resolve, timer, hash });
-  });
-
-  try {
-    const forwarded = tool === "desktop_frame" ? { ...body, params: { name: "preview_frame", arguments: {} } } : body;
-    ws.send(JSON.stringify({ type: "rpc", id: rpcId, token, body: forwarded }));
-  } catch {
-    const pending = pendingRPC.get(rpcId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      pendingRPC.delete(rpcId);
+      return;
     }
-    sendJson(res, 200, {
-      jsonrpc: "2.0",
-      id: body?.id ?? null,
-      error: { code: -32001, message: "Your Mac is offline or DuoDeck Host is not running" },
-    });
+    if (action === "start") {
+      const startReply = await requestHostRpc(ws, hash, token, {
+        jsonrpc: "2.0", id, method: "tools/call", params: { name: "preview_stream_start", arguments: { exclude_bundle_id: excludedBundle } },
+      }, 15_000);
+      if (!startReply || startReply.error || startReply.result?.isError) {
+        sendJson(res, 200, startReply || {
+          jsonrpc: "2.0", id, error: { code: -32001, message: "Could not start preview stream." },
+        });
+        return;
+      }
+      pruneStreamLeases();
+      const lease = crypto.randomBytes(24).toString("base64url");
+      streamLeases.set(sha256Hex(lease), {
+        routeKey: hash,
+        token,
+        expiresAt: Date.now() + STREAM_LEASE_TTL_MS,
+        hostWs: ws,
+        excludedBundle,
+      });
+      sendJson(res, 200, {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: "Stream lease issued." }],
+          structuredContent: {
+            streamUrl: `${requestOrigin(req)}/mcp/stream`,
+            lease,
+            expiresInMs: STREAM_LEASE_TTL_MS,
+          },
+        },
+      });
+      return;
+    }
+    sendJson(res, 200, { jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid desktop_stream action." } });
     return;
   }
 
-  const reply = await resultPromise;
+  // These tools can wait for a local model to start and then process a screen image.
+  const timeoutMs = tool === "act" ? 180_000 : (tool === "ask" || tool === "locate") ? 120_000 : 30_000;
+  const forwarded = tool === "desktop_frame" ? { ...body, params: { name: "preview_frame", arguments: excludedBundle ? { exclude_bundle_id: excludedBundle } : {} } } : body;
+  const reply = await requestHostRpc(ws, hash, token, forwarded, timeoutMs);
   if (reply === null || reply === undefined) {
     res.writeHead(202, { "Cache-Control": "no-store" });
     res.end();
@@ -517,6 +557,182 @@ async function handleMcpRequest(req, res, pathname) {
     reply.result.tools.push(...DESKTOP_TOOLS);
   }
   sendJson(res, 200, reply);
+}
+
+function requestOrigin(req) {
+  const hostHeader = String(req.headers.host || "").trim();
+  if (/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hostHeader)) {
+    return `http://${hostHeader}`;
+  }
+  return PUBLIC_ORIGIN;
+}
+
+function pruneStreamLeases() {
+  const now = Date.now();
+  for (const [k, entry] of streamLeases.entries()) {
+    if (entry.expiresAt <= now || entry.hostWs?.readyState !== 1) {
+      streamLeases.delete(k);
+    }
+  }
+  while (streamLeases.size >= MAX_STREAM_LEASES) {
+    const oldestKey = streamLeases.keys().next().value;
+    if (!oldestKey) break;
+    streamLeases.delete(oldestKey);
+  }
+}
+
+function requestHostRpc(ws, hash, token, body, timeoutMs) {
+  const rpcId = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingRPC.delete(rpcId);
+      resolve({
+        jsonrpc: "2.0",
+        id: body?.id ?? null,
+        error: { code: -32003, message: "Mac host timed out responding to request." },
+      });
+    }, timeoutMs);
+    pendingRPC.set(rpcId, { resolve, timer, hash });
+    try {
+      ws.send(JSON.stringify({ type: "rpc", id: rpcId, token, body }));
+    } catch {
+      clearTimeout(timer);
+      pendingRPC.delete(rpcId);
+      resolve({
+        jsonrpc: "2.0",
+        id: body?.id ?? null,
+        error: { code: -32001, message: "Your Mac is offline or DuoDeck Host is not running" },
+      });
+    }
+  });
+}
+
+function isRouteHostActive(routeKey, ws) {
+  if (!ws || ws.readyState !== 1) return false;
+  if (routeKey.startsWith("user:")) {
+    return hostsByUserId.get(routeKey.slice(5)) === ws;
+  }
+  return hostsByHash.get(routeKey) === ws;
+}
+
+function cleanupHostStreams(routeKey) {
+  const active = activeStreams.get(routeKey);
+  if (active) active.abort();
+  for (const [k, entry] of streamLeases.entries()) {
+    if (entry.routeKey === routeKey) streamLeases.delete(k);
+  }
+}
+
+async function handleDesktopStreamRequest(req, res) {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-DuoDeck-Stream-Lease",
+      "Cache-Control": "no-store",
+    });
+    res.end();
+    return;
+  }
+  if (req.method !== "POST") {
+    res.writeHead(405, { Allow: "POST, OPTIONS", "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  const lease = String(req.headers["x-duodeck-stream-lease"] || "").trim();
+  if (lease.length < 16 || lease.length > 256) {
+    res.writeHead(401, { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+    res.end();
+    return;
+  }
+  const leaseHash = sha256Hex(lease);
+  const entry = streamLeases.get(leaseHash);
+  if (!entry || entry.expiresAt <= Date.now() || !isRouteHostActive(entry.routeKey, entry.hostWs)) {
+    if (entry) streamLeases.delete(leaseHash);
+    res.writeHead(401, { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+    res.end();
+    return;
+  }
+
+  const { routeKey, token, hostWs, excludedBundle } = entry;
+  streamLeases.delete(leaseHash);
+  const previous = activeStreams.get(routeKey);
+  if (previous) previous.abort();
+
+  let closed = false;
+  const streamToken = Symbol("stream");
+  const abort = () => {
+    if (closed) return;
+    closed = true;
+    const current = activeStreams.get(routeKey);
+    if (current?.token === streamToken) {
+      activeStreams.delete(routeKey);
+      if (isRouteHostActive(routeKey, hostWs)) {
+        requestHostRpc(hostWs, routeKey, token, {
+          jsonrpc: "2.0", id: null, method: "tools/call", params: { name: "preview_stream_stop", arguments: {} },
+        }, 5000).catch(() => {});
+      }
+    }
+    if (!res.writableEnded) {
+      try { res.end(); } catch {}
+    }
+  };
+
+  activeStreams.set(routeKey, { abort, token: streamToken, leaseHash });
+  req.on("close", abort);
+  res.on("close", abort);
+
+  res.writeHead(200, {
+    "Access-Control-Allow-Origin": "*",
+    "Content-Type": "multipart/x-mixed-replace; boundary=duodeckframe",
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "X-Accel-Buffering": "no",
+  });
+
+  let seq = 0;
+  try {
+    while (!closed && isRouteHostActive(routeKey, hostWs)) {
+      const reply = await requestHostRpc(hostWs, routeKey, token, {
+        jsonrpc: "2.0",
+        id: null,
+        method: "tools/call",
+        params: { name: "preview_stream_next", arguments: { after_seq: seq, timeout_ms: 2000, exclude_bundle_id: excludedBundle } },
+      }, 10_000);
+      if (closed || !reply || reply.error || reply.result?.isError) break;
+
+      const sc = reply.result?.structuredContent || {};
+      if (typeof sc.sequence === "number" && sc.sequence > seq) {
+        seq = sc.sequence;
+      }
+      const img = reply.result?.content?.find(
+        (item) => item?.type === "image" && item?.mimeType === "image/jpeg" && typeof item?.data === "string"
+      );
+      if (!img || img.data.length > 6_000_000) continue;
+
+      const jpeg = Buffer.from(img.data, "base64");
+      let partHeaders = `--duodeckframe\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.byteLength}\r\n`;
+      if (sc.pointer && Number.isFinite(sc.pointer.x) && Number.isFinite(sc.pointer.y)) {
+        partHeaders += `X-Pointer-X: ${sc.pointer.x}\r\nX-Pointer-Y: ${sc.pointer.y}\r\n`;
+      }
+      partHeaders += "\r\n";
+
+      const chunk = Buffer.concat([Buffer.from(partHeaders, "utf8"), jpeg, Buffer.from("\r\n", "utf8")]);
+      if (!res.write(chunk)) {
+        await new Promise(resolve => {
+          const finish = () => {
+            res.off("drain", finish);
+            res.off("close", finish);
+            resolve();
+          };
+          res.once("drain", finish);
+          res.once("close", finish);
+        });
+      }
+    }
+  } finally {
+    abort();
+  }
 }
 
 const macDownloadURL = "https://github.com/samihalawa/2026-CODEX-DuoDeck/releases/latest/download/DuoDeck-Host-macOS.dmg";
@@ -546,6 +762,11 @@ const app = http.createServer(async (req,res)=>{
   security(res);
   let pathname;
   try{pathname=new URL(req.url || "/", "https://duodeck.megawebs.com").pathname;}catch{res.writeHead(400);res.end();return;}
+
+  if (pathname === "/mcp/stream") {
+    await handleDesktopStreamRequest(req, res);
+    return;
+  }
 
   if (pathname === "/mcp" || pathname.startsWith("/mcp/")) {
     await handleMcpRequest(req, res, pathname);
@@ -695,9 +916,11 @@ app.on("upgrade", (req, socket, head) => {
     ws.on("close", () => {
       if (registeredUserId && hostsByUserId.get(registeredUserId) === ws) {
         hostsByUserId.delete(registeredUserId);
+        cleanupHostStreams(`user:${registeredUserId}`);
       }
       if (registeredHash && hostsByHash.get(registeredHash) === ws) {
         hostsByHash.delete(registeredHash);
+        cleanupHostStreams(registeredHash);
         for (const [id, pending] of pendingRPC.entries()) {
           if (pending.hash === registeredHash || (registeredUserId && pending.hash === `user:${registeredUserId}`)) {
             clearTimeout(pending.timer);
@@ -717,6 +940,7 @@ app.on("upgrade", (req, socket, head) => {
 
 app.listen(port,host,()=>console.log(JSON.stringify({event:"duodeck-site-listening",host,port,version})));
 const shutdown=()=>{
+  for (const active of activeStreams.values()) { try { active.abort(); } catch {} }
   for (const ws of hostsByHash.values()) { try { ws.close(); } catch {} }
   app.close(()=>process.exit(0));
 };

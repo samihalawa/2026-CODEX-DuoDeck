@@ -40,15 +40,41 @@ package enum ModelClient {
                 if !(await ModelCatalog.probeModelsEndpoint(ModelCatalog.gemmaBaseURL)).isEmpty { return }
             }
         case .museLocal:
-            if !(await ModelCatalog.probeModelsEndpoint(ModelCatalog.museBaseURL)).isEmpty { return }
-            let uid = getuid()
-            _ = await ModelCatalog.runProcess("/bin/launchctl", ["kickstart", "gui/\(uid)/com.sami.muse-glimmer"], timeout: 10)
-            for _ in 0..<30 {
-                try? await Task.sleep(for: .milliseconds(500))
-                if !(await ModelCatalog.probeModelsEndpoint(ModelCatalog.museBaseURL)).isEmpty { return }
-            }
+            _ = await MuseStartup.shared.ready()
         default:
             return
+        }
+    }
+
+    private actor MuseStartup {
+        static let shared = MuseStartup()
+        private var inFlight: Task<Bool, Never>?
+
+        func ready() async -> Bool {
+            if let inFlight { return await inFlight.value }
+            let task = Task {
+                if !(await ModelCatalog.probeModelsEndpoint(ModelCatalog.museBaseURL)).isEmpty { return true }
+                let domain = "gui/\(getuid())"
+                let service = domain + "/com.sami.muse-glimmer"
+                let plist = ModelCatalog.musePlistPath
+                if FileManager.default.fileExists(atPath: plist) {
+                    let registered = await ModelCatalog.runProcess("/bin/launchctl", ["print", service], timeout: 4)
+                    if registered.isEmpty {
+                        // A present plist does not imply the job is registered in this login session.
+                        _ = await ModelCatalog.runProcess("/bin/launchctl", ["bootstrap", domain, plist], timeout: 6)
+                    }
+                    _ = await ModelCatalog.runProcess("/bin/launchctl", ["kickstart", service], timeout: 6)
+                }
+                let deadline = ContinuousClock.now.advanced(by: .seconds(45))
+                while ContinuousClock.now < deadline {
+                    if !(await ModelCatalog.probeModelsEndpoint(ModelCatalog.museBaseURL)).isEmpty { return true }
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+                return false
+            }
+            inFlight = task
+            defer { inFlight = nil }
+            return await task.value
         }
     }
 
@@ -67,7 +93,13 @@ package enum ModelClient {
             return try await callAntigravity(model: selection.model, system: system, prompt: userPrompt, jpegData: jpegData)
         }
 
-        await ensureLocalServer(for: selection.source)
+        if selection.source == .museLocal {
+            guard await MuseStartup.shared.ready() else {
+                throw ClientError.requestFailed("Muse Glimmer did not become ready on this Mac. Check its local service in Model & MCP.")
+            }
+        } else {
+            await ensureLocalServer(for: selection.source)
+        }
 
         let rawBase = selection.source == .custom ? selection.customBaseURL : selection.source.defaultBaseURL
         let base = rawBase.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -124,7 +156,18 @@ package enum ModelClient {
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp): (Data, URLResponse)
+        do {
+            (data, resp) = try await URLSession.shared.data(for: req)
+        } catch let error as URLError where selection.source == .museLocal &&
+            (error.code == .cannotConnectToHost || error.code == .notConnectedToInternet) {
+            // These failures occur before a request was accepted by the local model.
+            guard await MuseStartup.shared.ready() else {
+                throw ClientError.requestFailed("Muse Glimmer disconnected on this Mac and could not restart.")
+            }
+            try Task.checkCancellation()
+            (data, resp) = try await URLSession.shared.data(for: req)
+        }
         guard let http = resp as? HTTPURLResponse else {
             throw ClientError.requestFailed("No HTTP response from model server.")
         }

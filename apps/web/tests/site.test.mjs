@@ -92,9 +92,10 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   });
   assert.equal(liveRes.status, 200);
   const liveBody = await liveRes.json();
-  assert.deepEqual(liveBody.result?.tools.map(tool => tool.name), ["screenshot", "open_desktop", "desktop_frame"]);
+  assert.deepEqual(liveBody.result?.tools.map(tool => tool.name), ["screenshot", "open_desktop", "desktop_frame", "desktop_stream"]);
   const desktop = liveBody.result.tools.find(tool => tool.name === "open_desktop");
   assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_frame")._meta.ui.visibility, ["app"]);
+  assert.deepEqual(liveBody.result.tools.find(tool => tool.name === "desktop_stream")._meta.ui.visibility, ["app"]);
   async function rpc(method, params) {
     const response = await fetch(origin + "/mcp/" + token, {
       method: "POST",
@@ -106,7 +107,9 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   assert.equal(resource.contents[0].mimeType, "text/html;profile=mcp-app");
   assert.match(resource.contents[0].text, /ui\/initialize/);
   assert.match(resource.contents[0].text, /desktop_frame/);
-  assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains, []);
+  assert.match(resource.contents[0].text, /desktop_stream/);
+  assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains, ["https://duodeck.megawebs.com"]);
+  assert.deepEqual(resource.contents[0]._meta.ui.csp.resourceDomains, ["https://duodeck.megawebs.com"]);
   assert.equal((await rpc("tools/call", { name: "desktop_frame" })).content[0].mimeType, "image/jpeg");
 
   // Bearer token call
@@ -236,4 +239,89 @@ test("manifest and MCP discovery endpoints return valid JSON",async()=>{
   const unauth=await fetch(origin+"/mcp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"ping"})});
   assert.equal(unauth.status,401);
   assert.match(unauth.headers.get("www-authenticate")||"",/oauth-protected-resource/);
+});
+
+test("desktop_stream issues short-lived lease and streams continuous MJPEG frames with cancellation",async()=>{
+  const crypto = await import("node:crypto");
+  const { WebSocket } = await import("ws");
+  const token = "stream_test_token_1234567890_abcdef";
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+  // Unauthenticated stream request must be rejected
+  assert.equal((await fetch(origin + "/mcp/stream", { method: "POST" })).status, 401);
+  assert.equal((await fetch(origin + "/mcp/stream", { method: "POST", headers: { "X-DuoDeck-Stream-Lease": "invalid_lease_value_12345" } })).status, 401);
+
+  const wsURL = origin.replace("http://", "ws://") + "/relay/host";
+  const ws = new WebSocket(wsURL);
+  await new Promise((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+  ws.send(JSON.stringify({ type: "hello", hostId: "stream-mac", tokenHash, version: "1.5.5" }));
+  await new Promise((r) => setTimeout(r, 80));
+
+  let seq = 0;
+  let stoppedOnHost = false;
+  const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+  ws.on("message", (raw) => {
+    const msg = JSON.parse(raw.toString("utf8"));
+    if (msg.type !== "rpc") return;
+    const name = msg.body?.params?.name;
+    if (name === "preview_stream_start") {
+      ws.send(JSON.stringify({ type: "rpc-result", id: msg.id, body: {
+        jsonrpc: "2.0", id: msg.body.id, result: { content: [{ type: "text", text: "ok" }], structuredContent: { active: true, sequence: seq }, isError: false },
+      } }));
+    } else if (name === "preview_stream_next") {
+      seq += 1;
+      ws.send(JSON.stringify({ type: "rpc-result", id: msg.id, body: {
+        jsonrpc: "2.0", id: msg.body.id, result: {
+          content: [{ type: "image", mimeType: "image/jpeg", data: fakeJpeg.toString("base64") }],
+          structuredContent: { sequence: seq, width: 1280, height: 800, pointer: { x: 0.25 * seq, y: 0.5 } },
+          isError: false,
+        },
+      } }));
+    } else if (name === "preview_stream_stop") {
+      stoppedOnHost = true;
+      ws.send(JSON.stringify({ type: "rpc-result", id: msg.id, body: {
+        jsonrpc: "2.0", id: msg.body.id, result: { content: [{ type: "text", text: "stopped" }], structuredContent: { active: false }, isError: false },
+      } }));
+    }
+  });
+
+  const startRes = await fetch(origin + "/mcp/" + token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "desktop_stream", arguments: { action: "start" } } }),
+  });
+  assert.equal(startRes.status, 200);
+  const startBody = await startRes.json();
+  const { streamUrl, lease } = startBody.result.structuredContent;
+  assert.ok(lease && lease.length >= 16);
+  assert.equal(streamUrl, origin + "/mcp/stream");
+  assert.equal(streamUrl.includes(lease), false);
+  assert.equal(streamUrl.includes(token), false);
+
+  const ac = new AbortController();
+  const streamRes = await fetch(streamUrl, {
+    method: "POST",
+    headers: { "X-DuoDeck-Stream-Lease": lease },
+    signal: ac.signal,
+  });
+  assert.equal(streamRes.status, 200);
+  assert.match(streamRes.headers.get("content-type") || "", /multipart\/x-mixed-replace/);
+
+  const reader = streamRes.body.getReader();
+  let collected = "";
+  let framesRead = 0;
+  while (framesRead < 2) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    collected += Buffer.from(value).toString("latin1");
+    framesRead = (collected.match(/--duodeckframe/g) || []).length;
+  }
+  assert.ok(framesRead >= 2, "Expected at least 2 continuous MJPEG frames");
+  assert.match(collected, /Content-Type: image\/jpeg/);
+  assert.match(collected, /X-Pointer-X: 0\.25/);
+
+  ac.abort();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(stoppedOnHost, true, "Aborting stream must cancel capture on the Mac host");
+  ws.close();
 });

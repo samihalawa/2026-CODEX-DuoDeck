@@ -108,7 +108,22 @@ package final class ControlSurface: @unchecked Sendable {
         }
     }
 
-    package func screenshot(displayID requestedID: CGDirectDisplayID? = nil, updateGeometry: Bool = true) async throws -> Screenshot {
+    /// The exclusion affects this capture only. It never hides or moves a real window.
+    package static func displayFilter(
+        for display: SCDisplay, applications: [SCRunningApplication], excludingBundleID: String?
+    ) -> SCContentFilter {
+        guard let excludingBundleID, !excludingBundleID.isEmpty else {
+            return SCContentFilter(display: display, excludingWindows: [])
+        }
+        let applicationsToOmit = applications.filter { $0.bundleIdentifier == excludingBundleID }
+        return SCContentFilter(display: display, excludingApplications: applicationsToOmit, exceptingWindows: [])
+    }
+
+    package func screenshot(
+        displayID requestedID: CGDirectDisplayID? = nil,
+        updateGeometry: Bool = true,
+        excludingBundleID: String? = nil
+    ) async throws -> Screenshot {
         try checkAllowed()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard !content.displays.isEmpty else { throw SurfaceError.noDisplay }
@@ -138,7 +153,7 @@ package final class ControlSurface: @unchecked Sendable {
         }
 
         let bounds = CGDisplayBounds(chosen.displayID)
-        let filter = SCContentFilter(display: chosen, excludingWindows: [])
+        let filter = Self.displayFilter(for: chosen, applications: content.applications, excludingBundleID: excludingBundleID)
         let config = SCStreamConfiguration()
         let rawW = max(2, CGFloat(chosen.width))
         let rawH = max(2, CGFloat(chosen.height))

@@ -12,6 +12,7 @@ package final class MCPServer: @unchecked Sendable {
     ]
     private let inputBusy = OSAllocatedUnfairLock(initialState: false)
     private let surface: ControlSurface
+    private let previewStream: PreviewStreamManager
     private let runner: AgentRunner
     private let getSelection: @Sendable () async -> AgentModelSelection
     private let getPlaybook: @Sendable (String?) async -> AssistantPlaybook?
@@ -27,6 +28,9 @@ package final class MCPServer: @unchecked Sendable {
         onAgentEvent: @escaping @Sendable (AgentStepEvent) -> Void
     ) {
         self.surface = surface
+        self.previewStream = PreviewStreamManager(checkAllowed: { [surface] in
+            try surface.checkAllowed()
+        })
         self.runner = runner
         self.getSelection = getSelection
         self.getPlaybook = getPlaybook
@@ -83,8 +87,8 @@ package final class MCPServer: @unchecked Sendable {
                     "isError": false, "content": [["type": "text", "text": reply]],
                 ])
             }
-            if name == "preview_frame" {
-                // Capture without claiming the input lease or replacing the action coordinate basis.
+            if name == "preview_frame" || name == "preview_stream_start" || name == "preview_stream_next" || name == "preview_stream_stop" {
+                // Capture/stream without claiming the input lease or replacing the action coordinate basis.
                 return await callTool(id: id, name: name, args: args, log: false)
             }
             let controlsDesktop = Self.batchActions.contains(name) || ["act", "perform_steps", "screenshot", "ask", "locate"].contains(name)
@@ -111,6 +115,12 @@ package final class MCPServer: @unchecked Sendable {
 
     private func callTool(id: Any, name: String, args: [String: Any], log: Bool = true, profile: @escaping @Sendable () async -> AssistantPlaybook? = { nil }) async -> Data {
         let start = CFAbsoluteTimeGetCurrent()
+        let previewExclusions: Set<String> = [
+            "com.google.antigravity", "com.apple.Safari", "com.google.Chrome",
+            "com.openai.codex", "com.anthropic.claudefordesktop", "com.agentsai.duodeck.host",
+        ]
+        let excludedBundleID = (args["exclude_bundle_id"] as? String).flatMap { previewExclusions.contains($0) ? $0 : nil }
+
         func finish(content: [[String: Any]], isError: Bool, summary: String) -> Data {
             let ms = Int(((CFAbsoluteTimeGetCurrent() - start) * 1000).rounded())
             if log { onLog("mcp", name, "\(summary) (\(ms) ms)", !isError) }
@@ -129,9 +139,56 @@ package final class MCPServer: @unchecked Sendable {
                 return finish(content: [["type": "text", "text": "Filled the approved secure field."]],
                               isError: false, summary: "Filled a secure field")
 
+            case "preview_stream_start":
+                let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
+                let seq = try await previewStream.start(displayID: displayID, excludingBundleID: excludedBundleID)
+                let result: [String: Any] = [
+                    "content": [["type": "text", "text": "Preview stream started."]],
+                    "structuredContent": ["active": true, "sequence": seq],
+                    "isError": false,
+                ]
+                return Self.encodeResult(id: id, result: result)
+
+            case "preview_stream_next":
+                let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
+                let afterSeq = (args["after_seq"] as? NSNumber)?.uint64Value ?? 0
+                let timeoutMs = (args["timeout_ms"] as? NSNumber)?.intValue ?? 2000
+                if let frame = try await previewStream.nextFrame(afterSequence: afterSeq, timeoutMs: timeoutMs, displayID: displayID, excludingBundleID: excludedBundleID) {
+                    var structured: [String: Any] = [
+                        "sequence": frame.sequence,
+                        "width": frame.width,
+                        "height": frame.height,
+                    ]
+                    if let px = frame.pointerX, let py = frame.pointerY {
+                        structured["pointer"] = ["x": px, "y": py]
+                    }
+                    let result: [String: Any] = [
+                        "content": [["type": "image", "mimeType": "image/jpeg", "data": frame.jpegData.base64EncodedString()]],
+                        "structuredContent": structured,
+                        "isError": false,
+                    ]
+                    return Self.encodeResult(id: id, result: result)
+                } else {
+                    let result: [String: Any] = [
+                        "content": [] as [[String: Any]],
+                        "structuredContent": ["sequence": afterSeq, "unchanged": true],
+                        "isError": false,
+                    ]
+                    return Self.encodeResult(id: id, result: result)
+                }
+
+            case "preview_stream_stop":
+                await previewStream.stop()
+                return Self.encodeResult(id: id, result: [
+                    "content": [["type": "text", "text": "Preview stream stopped."]],
+                    "structuredContent": ["active": false],
+                    "isError": false,
+                ])
+
             case "screenshot", "preview_frame":
                 let displayID = (args["display_id"] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
-                let shot = try await surface.screenshot(displayID: displayID, updateGeometry: name != "preview_frame")
+                let shot = try await surface.screenshot(displayID: displayID, updateGeometry: name != "preview_frame",
+                                                        excludingBundleID: name == "preview_frame" ? excludedBundleID : nil)
                 if name == "preview_frame" {
                     var result: [String: Any] = [
                         "content": [["type": "image", "mimeType": "image/jpeg", "data": shot.base64]],

@@ -17,6 +17,15 @@ img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; p
 <header>
   <output aria-live="polite">Connecting to Mac…</output>
   <select aria-label="Desktop framing"><option value="fit">Fit</option><option value="fill">Fill</option><option value="follow" disabled>Follow</option></select>
+  <select id="capture" aria-label="Windows shown in the capture">
+    <option value="">All windows</option>
+    <option value="com.google.antigravity">Hide Antigravity</option>
+    <option value="com.apple.Safari">Hide Safari</option>
+    <option value="com.google.Chrome">Hide Chrome</option>
+    <option value="com.openai.codex">Hide Codex</option>
+    <option value="com.anthropic.claudefordesktop">Hide Claude</option>
+    <option value="com.agentsai.duodeck.host">Hide DuoDeck Host</option>
+  </select>
   <button type="button" id="out" aria-label="Zoom out">−</button>
   <button type="button" id="in" aria-label="Zoom in">+</button>
   <button type="button" id="reset" aria-label="Reset zoom">Reset</button>
@@ -32,6 +41,7 @@ const status = document.querySelector("output");
 const toggle = document.querySelector("#toggle");
 const viewport = document.querySelector("main");
 const framing = document.querySelector("select");
+const capture = document.querySelector("#capture");
 const pointers = new Map();
 let width = 0, height = 0, zoom = 1, centerX = .5, centerY = .5;
 let position = { left: 0, top: 0, scale: 1 };
@@ -106,17 +116,27 @@ document.querySelector("#in").onclick = () => zoomAt(1.25);
 document.querySelector("#reset").onclick = reset;
 framing.onchange = reset;
 new ResizeObserver(layout).observe(viewport);
-function showFrame(data, pointer) {
+let currentObjectUrl = null;
+function applyImage(src, pointer, objectUrlToTrack) {
+  const imageGeneration = activeStreamSeq;
   const next = new Image();
   next.onload = () => {
-    if (disposed || !playing || document.hidden) return;
+    if (disposed || !playing || document.hidden || imageGeneration !== activeStreamSeq) {
+      if (objectUrlToTrack) URL.revokeObjectURL(objectUrlToTrack);
+      return;
+    }
     width = next.naturalWidth;
     height = next.naturalHeight;
     frame.style.width = width + "px";
     frame.style.height = height + "px";
     frame.src = next.src;
     frame.hidden = false;
+    if (currentObjectUrl && currentObjectUrl !== objectUrlToTrack) {
+      URL.revokeObjectURL(currentObjectUrl);
+    }
+    currentObjectUrl = objectUrlToTrack || null;
     if (pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)) {
+      framing.options[2].disabled = false;
       target = { x: clamp(pointer.x, 0, 1), y: clamp(pointer.y, 0, 1) };
       if (framing.value === "follow" && !pointers.size) {
         centerX += (target.x - centerX) * .75;
@@ -125,26 +145,171 @@ function showFrame(data, pointer) {
     }
     layout();
   };
-  next.src = "data:image/jpeg;base64," + data;
+  next.onerror = () => {
+    if (objectUrlToTrack) URL.revokeObjectURL(objectUrlToTrack);
+  };
+  next.src = src;
+}
+function showFrame(data, pointer) {
+  applyImage("data:image/jpeg;base64," + data, pointer, null);
+}
+function showBlobFrame(blob, pointer) {
+  const url = URL.createObjectURL(blob);
+  applyImage(url, pointer, url);
 }
 let sequence = 0, pending, timer, playing = true, connected = false, disposed = false;
+let streamAbort = null, currentLease = null, streamSupported = true, activeStreamSeq = 0;
 function send(message) {
   parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+}
+function stopStream(notifyHost = true) {
+  activeStreamSeq++;
+  if (streamAbort) {
+    streamAbort.abort();
+    streamAbort = null;
+  }
+  const leaseToStop = currentLease;
+  currentLease = null;
+  if (notifyHost && connected && leaseToStop) {
+    send({ id: ++sequence, method: "tools/call", params: {
+      name: "desktop_stream", arguments: { action: "stop", lease: leaseToStop },
+    } });
+  }
 }
 function schedule(delay = 1000) {
   clearTimeout(timer);
   if (!connected || !playing || disposed || document.hidden) return;
+  if (streamSupported && !streamAbort && pending == null) {
+    timer = setTimeout(() => {
+      if (!connected || !playing || disposed || document.hidden) return;
+      pending = ++sequence;
+      send({ id: pending, method: "tools/call", params: { name: "desktop_stream", arguments: { action: "start", exclude_bundle_id: capture.value } } });
+      timer = setTimeout(() => { pending = undefined; status.textContent = "Waiting for Mac…"; schedule(2000); }, 12000);
+    }, delay);
+    return;
+  }
+  if (streamAbort) return;
   timer = setTimeout(() => {
     pending = ++sequence;
-    send({ id: pending, method: "tools/call", params: { name: "desktop_frame", arguments: {} } });
+    send({ id: pending, method: "tools/call", params: { name: "desktop_frame", arguments: { exclude_bundle_id: capture.value } } });
     timer = setTimeout(() => { pending = undefined; status.textContent = "Waiting for Mac…"; schedule(4000); }, 12000);
   }, delay);
+}
+function findSubarray(haystack, needle, from = 0) {
+  outer: for (let i = from; i <= haystack.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+async function consumeMjpegStream(streamUrl, lease, mySeq, signal) {
+  const MAX_BUFFER = 8 * 1024 * 1024;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const res = await fetch(streamUrl, {
+    method: "POST",
+    headers: { "X-DuoDeck-Stream-Lease": lease },
+    signal,
+    cache: "no-store",
+  });
+  if (!res.ok || !res.body) {
+    throw new Error("Stream HTTP " + res.status);
+  }
+  const ctype = res.headers.get("content-type") || "";
+  const bMatch = /boundary=([^;\s]+)/i.exec(ctype);
+  const boundary = bMatch ? bMatch[1].replace(/^"|"$/g, "") : "duodeckframe";
+  const boundaryBytes = encoder.encode("--" + boundary);
+  const headerEndBytes = encoder.encode("\r\n\r\n");
+
+  const reader = res.body.getReader();
+  let buf = new Uint8Array(0);
+  while (!signal.aborted && mySeq === activeStreamSeq && playing && !document.hidden && !disposed) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (!value || !value.length) continue;
+    if (buf.length + value.length > MAX_BUFFER) {
+      buf = new Uint8Array(0);
+      continue;
+    }
+    const merged = new Uint8Array(buf.length + value.length);
+    merged.set(buf, 0);
+    merged.set(value, buf.length);
+    buf = merged;
+
+    while (true) {
+      const start = findSubarray(buf, boundaryBytes);
+      if (start === -1) break;
+      const hdrStart = start + boundaryBytes.length;
+      const hdrEnd = findSubarray(buf, headerEndBytes, hdrStart);
+      if (hdrEnd === -1) break;
+      const headerText = decoder.decode(buf.subarray(hdrStart, hdrEnd));
+      const lenMatch = /content-length:\s*(\d+)/i.exec(headerText);
+      const bodyStart = hdrEnd + headerEndBytes.length;
+      let bodyEnd = -1;
+      let nextOffset = -1;
+      if (lenMatch) {
+        const len = Number(lenMatch[1]);
+        if (!Number.isFinite(len) || len < 0 || len > MAX_BUFFER) {
+          buf = buf.subarray(bodyStart);
+          continue;
+        }
+        if (buf.length < bodyStart + len) break;
+        bodyEnd = bodyStart + len;
+        nextOffset = bodyEnd;
+      } else {
+        const nextBoundary = findSubarray(buf, boundaryBytes, bodyStart);
+        if (nextBoundary === -1) break;
+        bodyEnd = nextBoundary >= 2 && buf[nextBoundary - 2] === 13 && buf[nextBoundary - 1] === 10
+          ? nextBoundary - 2 : nextBoundary;
+        nextOffset = nextBoundary;
+      }
+      const pxMatch = /x-pointer-x:\s*([0-9.+-eE]+)/i.exec(headerText);
+      const pyMatch = /x-pointer-y:\s*([0-9.+-eE]+)/i.exec(headerText);
+      const pointer = pxMatch && pyMatch
+        ? { x: Number(pxMatch[1]), y: Number(pyMatch[1]) }
+        : null;
+      const jpegSlice = buf.subarray(bodyStart, bodyEnd);
+      if (jpegSlice.length > 0) {
+        showBlobFrame(new Blob([jpegSlice], { type: "image/jpeg" }), pointer);
+        status.textContent = playing ? "Live video" : "Paused";
+      }
+      buf = buf.subarray(nextOffset);
+    }
+  }
+}
+function startStreamTransport(streamUrl, lease) {
+  stopStream(false);
+  currentLease = lease;
+  const controller = new AbortController();
+  streamAbort = controller;
+  const mySeq = ++activeStreamSeq;
+  consumeMjpegStream(streamUrl, lease, mySeq, controller.signal).then(() => {
+    if (streamAbort === controller) streamAbort = null;
+    if (!disposed && playing && !document.hidden && mySeq === activeStreamSeq) {
+      schedule(500);
+    }
+  }).catch((err) => {
+    if (streamAbort === controller) streamAbort = null;
+    if (controller.signal.aborted || disposed || !playing || document.hidden || mySeq !== activeStreamSeq) return;
+    if (err && (err.name === "TypeError" || err.name === "SecurityError")) {
+      streamSupported = false;
+    }
+    status.textContent = "Waiting for Mac…";
+    schedule(1000);
+  });
 }
 addEventListener("message", ({ source, data }) => {
   if (source !== parent || !data || data.jsonrpc !== "2.0") return;
   if (data.method === "ui/resource-teardown") {
     disposed = true;
     clearTimeout(timer);
+    stopStream(true);
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
     frame.removeAttribute("src");
     if (data.id != null) send({ id: data.id, result: {} });
     return;
@@ -156,27 +321,66 @@ addEventListener("message", ({ source, data }) => {
   if (id === 1) {
     if (data.error || !data.result) { status.textContent = "This client did not open the desktop view."; return; }
     connected = true;
+    capture.disabled = false;
     send({ method: "ui/notifications/initialized" });
     schedule(0);
     return;
   }
-  if (data.result?.structuredContent) framing.options[2].disabled = false;
+  const sc = data.result?.structuredContent;
+  if (sc && typeof sc.streamUrl === "string" && typeof sc.lease === "string") {
+    startStreamTransport(sc.streamUrl, sc.lease);
+    return;
+  }
+  if (data.error || data.result?.isError) {
+    if (streamSupported && /Unknown tool|Invalid/i.test(String(data.error?.message || data.result?.content?.[0]?.text || ""))) {
+      streamSupported = false;
+      schedule(0);
+      return;
+    }
+    status.textContent = "Waiting for Mac…";
+    schedule(2000);
+    return;
+  }
+  if (sc) framing.options[2].disabled = false;
   const content = data.result?.content?.find(item => item.type === "image" && item.mimeType === "image/jpeg");
   if (content && typeof content.data === "string" && content.data.length <= 4000000) {
-    showFrame(content.data, data.result?.structuredContent?.pointer);
+    showFrame(content.data, sc?.pointer);
     status.textContent = playing ? "Live preview" : "Paused";
   } else {
     status.textContent = "Waiting for Mac…";
   }
   schedule(content ? 1000 : 4000);
 });
+capture.disabled = true;
+capture.addEventListener("change", () => {
+  pending = undefined;
+  stopStream(true);
+  frame.hidden = true;
+  frame.removeAttribute("src");
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentObjectUrl = null;
+  if (playing) status.textContent = "Changing capture…";
+  schedule(0);
+});
 toggle.addEventListener("click", () => {
   playing = !playing;
   toggle.textContent = playing ? "Pause" : "Resume";
   status.textContent = playing ? "Connecting…" : "Paused";
-  if (pending == null) schedule(0);
+  if (!playing) {
+    clearTimeout(timer);
+    stopStream(true);
+  } else if (pending == null && !streamAbort) {
+    schedule(0);
+  }
 });
-document.addEventListener("visibilitychange", () => { if (pending == null) schedule(0); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    clearTimeout(timer);
+    stopStream(true);
+  } else if (playing && !disposed && pending == null && !streamAbort) {
+    schedule(0);
+  }
+});
 pending = ++sequence;
 send({ id: pending, method: "ui/initialize", params: {
   protocolVersion: "2026-01-26", appInfo: { name: "DuoDeck Desktop", version: "1.0.0" }, appCapabilities: {}

@@ -101,6 +101,8 @@ final class MCPBatchTests: XCTestCase {
         XCTAssertEqual(Intent.explicit(in: "Please empty the Trash."), .emptyTrash)
         XCTAssertEqual(Intent.explicit(in: "Vacía la papelera"), .emptyTrash)
         XCTAssertEqual(Intent.explicit(in: "Describe my Mac screen"), .describeScreen)
+        XCTAssertEqual(Intent.explicit(in: "What’s on my screen?"), .describeScreen)
+        XCTAssertNil(Intent.explicit(in: "Try again"))
         XCTAssertNil(Intent.explicit(in: "How do I empty the Trash?"))
         XCTAssertNil(Intent.explicit(in: "Don't empty the Trash"))
         XCTAssertNil(Intent.explicit(in: "I said “empty trash” yesterday"))
