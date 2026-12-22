@@ -536,9 +536,23 @@ h1, h2, h3, p { margin: 0; }
 .consent-banner p { flex: 1; min-width: 0; }
 .consent-banner .actions { flex: none; display: flex; gap: var(--space-2); }
 .consent-banner .btn { height: 36px; padding: 0 var(--space-4); font-size: 14px; }
+@media (max-width: 639px) {
+  /* Narrow screens: near-opaque so page text never shows half-through the strip. */
+  .consent-banner { background: color-mix(in srgb, var(--ng-bg-system) 94%, transparent); }
+}
 @media (min-width: 640px) {
-  .consent-banner { font-size: 14px; line-height: 20px; }
-  .consent-banner p { flex: 0 1 auto; }
+  /* Wide screens: a compact card in the corner, clear of the hero. */
+  .consent-banner {
+    left: auto;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    max-width: 400px;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--ng-glass-edge);
+    border-radius: var(--radius-md);
+    font-size: 14px;
+    line-height: 20px;
+  }
 }
 
 /* Not found */
