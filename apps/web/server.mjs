@@ -174,7 +174,7 @@ const DESKTOP_TOOLS = [
     }, required: ["x", "y"] } } },
     inputSchema: { type: "object", properties: { exclude_bundle_id: bundleOption } },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] },
+    _meta: { ui: { visibility: ["app"] },
       "openai/widgetAccessible": true, "openai/visibility": "private" } },
   { name: "desktop_stream", description: "Start or stop a short-lived continuous desktop video stream lease.",
     outputSchema: { type: "object", properties: {
@@ -186,7 +186,7 @@ const DESKTOP_TOOLS = [
       lease: { type: "string" }, exclude_bundle_id: bundleOption,
     }, required: ["action"] },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { resourceUri: DESKTOP_UI, visibility: ["app"] },
+    _meta: { ui: { visibility: ["app"] },
       "openai/widgetAccessible": true, "openai/visibility": "private" } },
 ];
 const STATIC_MCP_VERSIONS = new Set(["2025-06-18", "2025-11-25", "2025-03-26"]);
