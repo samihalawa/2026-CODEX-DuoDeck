@@ -160,6 +160,12 @@ final class StreamClient: ObservableObject {
     /// the 60 fps request and the slow-link callout); nil at home and while disconnected. Set at
     /// its first window list, with `connected`.
     @Published var remoteRoute: RemoteRoute?
+    /// Manual connection choice for the active session (Automatic by default; reset on disconnect).
+    @Published var routePreference: DiscoveryPolicy.RoutePreference = .automatic
+    /// Route switch currently in flight, if any.
+    @Published var switchingRoute: DiscoveryPolicy.RoutePreference?
+    /// Error from the last manual route switch attempt, cleared on success or next choice.
+    @Published var routeSwitchError: String?
 
     // Remote access (StreamClient+Remote.swift). Published on main; the DEBUG harness seeds them.
     /// The Macs this device paired with (SavedMacs), persisted in `SavedMacs.defaultsKey`.
@@ -697,7 +703,14 @@ final class StreamClient: ObservableObject {
     /// (`toCable`) or one over the cable that went to Wi-Fi (`toWifi`), or brings a session through the
     /// remote door home to the network door once the network lists its Mac (`fromRemote`,
     /// `moveHomeIfListed`, docs/remote-bundle-plan.md §7).
-    private enum MoveKind { case fromDirect, toCable, toWifi, fromRemote }
+    private enum MoveKind { case fromDirect, toCable, toWifi, fromRemote, toDirect, toRemote }
+    /// ConnectionView is open and wants nearby peer-to-peer discovery to verify AWDL availability.
+    private var probingNearbyForPicker = false
+    /// In-flight remote connector when manually switching from home to Internet.
+    private var routeRemoteDial: RemoteConnector?
+    private var remoteMoveRoute: RemoteRoute?
+    private var remoteMoveCandidate: RemoteDialPolicy.Candidate?
+    private var remoteMoveViewport: Viewport?
     /// A move is under way, or carries on a session whose connection has gone (`sessionDead`): the
     /// automatic reconnect (StreamClient+Remote's `reconnectIfListed`) never runs meanwhile, so it
     /// cannot dial beside the move. Main thread.
@@ -1611,6 +1624,9 @@ final class StreamClient: ObservableObject {
     func discoveryChanged() {
         recomputeMacs()
         updateDiscovery()
+        if switchingRoute == .direct, connected, !connectedDirectly, moving == nil, directSwitchTarget() != nil {
+            switchToDirect()
+        }
         reconnectIfListed()
         moveToNetworkIfListed()
         followBestPath()
@@ -1794,10 +1810,12 @@ final class StreamClient: ObservableObject {
         if mockDiscovery { return }
         #endif
         let now = ProcessInfo.processInfo.systemUptime
+        let wantNearby = probingNearbyForPicker || (routePreference == .direct && !connectedDirectly)
         let out = DiscoveryPolicy.decide(DiscoveryPolicy.Input(
             now: now, connected: connected, onNetwork: Set(networkResults.map { Self.serviceName(of: $0.result) }),
             remembered: Set(directWirelessMacs), searchingSince: searchingSince, askedNearby: askedNearby,
-            nearbyRunning: nearbyBrowser != nil, listed: macs.count, localNetworkDenied: localNetworkDenied))
+            nearbyRunning: nearbyBrowser != nil, listed: macs.count, localNetworkDenied: localNetworkDenied,
+            wantNearby: wantNearby))
         if out.browseNearby, nearbyBrowser == nil {
             nearbyLife = BrowserLife()
             makeBrowser(.nearby)
@@ -2026,6 +2044,10 @@ final class StreamClient: ObservableObject {
         cancelRemoteDial()
         abandonMove()         // a new session: an old one's move to the network is moot
         resetPath()           // …and so is what the old one knew of its path
+        routePreference = .automatic
+        switchingRoute = nil
+        routeSwitchError = nil
+        probingNearbyForPicker = false
         sessionListed = false // …and its host is not yet known
         sessionHost = nil
         refusedListing = nil
@@ -2247,17 +2269,18 @@ final class StreamClient: ObservableObject {
     /// and it stays in memory), parameters that never connect, so the move fails as any failed move
     /// does and nothing goes out plain to a TLS door.
     private func moveParameters(_ kind: MoveKind, refused: WeakConnection) -> NWParameters {
-        if kind == .fromRemote {
-            if let trust = homeMoveTrust, let params = sessionParameters(trust, peerToPeer: false, onPinRefused: { [weak self] in
+        if kind == .fromRemote || (kind == .toDirect && session?.route.isRemote == true) {
+            let p2p = kind == .toDirect
+            if let trust = homeMoveTrust, let params = sessionParameters(trust, peerToPeer: p2p, onPinRefused: { [weak self] in
                 guard let self, let c = refused.connection else { return }
                 refused.connection = nil   // once per connection
                 DispatchQueue.main.async { self.homeMovePinRefused(c) }
             }) { return params }
-            return DeviceTLS.refusing(peerToPeer: false, queue: queue)
+            return DeviceTLS.refusing(peerToPeer: p2p, queue: queue)
         }
         let trust = session?.home ?? .plain
-        if let params = sessionParameters(trust, peerToPeer: false) { return params }
-        return DeviceTLS.refusing(peerToPeer: false, queue: queue)
+        if let params = sessionParameters(trust, peerToPeer: kind == .toDirect) { return params }
+        return DeviceTLS.refusing(peerToPeer: kind == .toDirect, queue: queue)
     }
 
     /// This device's hello (kind 23): its version, build, protocol and name, built once. DEBUG:
@@ -2303,6 +2326,7 @@ final class StreamClient: ObservableObject {
     private func moveToNetworkIfListed() {
         moveCheck?.cancel()
         moveCheck = nil
+        guard DiscoveryPolicy.shouldAutoMoveToNetwork(preference: routePreference) else { return }
         guard connected, connectedDirectly, sessionListed, moving == nil, connection != nil,
               let mac = macs.first(where: { $0.name == hostName && $0.route == .network }) else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -2371,6 +2395,7 @@ final class StreamClient: ObservableObject {
     func moveHomeIfListed() {
         homeMoveCheck?.cancel()
         homeMoveCheck = nil
+        guard DiscoveryPolicy.shouldAutoMoveHome(preference: routePreference) else { return }
         // A row no longer listed is forgotten, its refusal and its tries: listed again, it is tried afresh.
         homeMoveRows = homeMoveRows.keeping(listed: Set(macs.filter { $0.route == .network }.map(\.id)))
         guard connected, let s = session, s.route.isRemote, s.why != .connectRemotely, sessionListed, moving == nil, !sessionDead,
@@ -2434,6 +2459,279 @@ final class StreamClient: ObservableObject {
             #endif
             startMove(to: endpoint, kind: .fromRemote, fallback: nil)
         }
+    }
+
+    // MARK: Manual connection choice
+
+    /// Enables nearby peer-to-peer discovery while ConnectionView is open (when Direct Wireless is
+    /// not off on the Mac and Local Network is allowed) so AWDL availability can be verified.
+    func setProbingNearbyForPicker(_ on: Bool) {
+        let next = on && !localNetworkDenied && (settings.host?.settings.directWireless != false)
+        guard probingNearbyForPicker != next else { return }
+        probingNearbyForPicker = next
+        updateDiscovery()
+    }
+
+    /// Actual route proof: Direct Wireless is available when already connected over AWDL, or when
+    /// nearby discovery sees this Mac on a peer-to-peer interface (`awdl*` / `llw*`).
+    var canUseDirectRoute: Bool {
+        guard connected else { return false }
+        if connectedDirectly && remoteRoute == nil { return true }
+        return directSwitchTarget() != nil
+    }
+
+    /// Actual route proof: Local Wi-Fi or Wired is available when already on a local network route,
+    /// or when local Bonjour discovery currently lists this Mac (with a verified home door if remote).
+    var canUseLocalRoute: Bool {
+        guard connected else { return false }
+        if !connectedDirectly && remoteRoute == nil { return true }
+        if connectedDirectly { return localSwitchTarget() != nil }
+        return homeSwitchTarget() != nil
+    }
+
+    /// Actual route proof: Internet is available when already on a remote route, or when this
+    /// session is paired with Away from Home enabled and has non-LAN remote addresses.
+    var canUseInternetRoute: Bool {
+        guard connected else { return false }
+        if remoteRoute != nil { return true }
+        return internetSwitchTarget() != nil
+    }
+
+    /// Switches the active session to `preference` using make-before-break and existing pairing
+    /// verification, without silently switching away from explicit preferences. Main thread.
+    func selectRoutePreference(_ preference: DiscoveryPolicy.RoutePreference) {
+        guard connected, connection != nil else { return }
+        routeSwitchError = nil
+        routePreference = preference
+        updateDiscovery()
+
+        switch preference {
+        case .automatic:
+            routeRemoteDial?.cancel()
+            routeRemoteDial = nil
+            if switchingRoute == .internet { switchingRoute = nil }
+            if connectedDirectly {
+                moveToNetworkIfListed()
+            } else if remoteRoute != nil {
+                moveHomeIfListed()
+            } else {
+                followBestPath()
+            }
+        case .direct:
+            routeRemoteDial?.cancel()
+            routeRemoteDial = nil
+            if connectedDirectly && remoteRoute == nil {
+                switchingRoute = nil
+                return
+            }
+            if directSwitchTarget() != nil {
+                switchToDirect()
+            } else if probingNearbyForPicker {
+                switchingRoute = .direct
+            } else {
+                switchingRoute = nil
+                routeSwitchError = "Direct Wireless isn\u{2019}t available for \(hostName) right now."
+            }
+        case .local:
+            routeRemoteDial?.cancel()
+            routeRemoteDial = nil
+            if !connectedDirectly && remoteRoute == nil {
+                switchingRoute = nil
+                followBestPath()
+                return
+            }
+            if connectedDirectly, let mac = localSwitchTarget() {
+                switchingRoute = .local
+                move(to: mac)
+            } else if remoteRoute != nil, let home = homeSwitchTarget() {
+                switchingRoute = .local
+                moveHome(to: home.mac, listing: home.listing, trust: home.trust)
+            } else {
+                switchingRoute = nil
+                routeSwitchError = "Local Wi\u{2011}Fi or wired isn\u{2019}t available for \(hostName) right now."
+            }
+        case .internet:
+            if remoteRoute != nil {
+                switchingRoute = nil
+                return
+            }
+            switchToInternet()
+        }
+    }
+
+    private func localSwitchTarget() -> FoundMac? {
+        guard let target = macs.first(where: { $0.name == hostName && $0.route == .network && $0.endpoint != nil }) else {
+            return nil
+        }
+        return target
+    }
+
+    private func homeSwitchTarget() -> (mac: FoundMac, id: String, listing: Double?, trust: DiscoveryPolicy.HomeTrust)? {
+        guard let id = session?.macID, let saved = savedMac(id) else { return nil }
+        let rows = macs.filter { $0.route == .network && $0.macID == id }
+        guard let pick = DiscoveryPolicy.moveHomeRow(rows: rows.map { (id: $0.id, door: $0.door) }, known: homeMoveRows,
+                                                     revoked: saved.revoked == true, newKey: saved.newKey == true,
+                                                     savedPin: saved.fingerprintData),
+              let mac = rows.first(where: { $0.id == pick.id }) else { return nil }
+        return (mac, id, savedSightings.since[id], pick.trust)
+    }
+
+    private func directSwitchTarget() -> (endpoint: NWEndpoint, via: String, name: String, trust: DiscoveryPolicy.HomeTrust)? {
+        let isRemote = session?.route.isRemote == true
+        let sessionID = session?.macID
+        let saved = sessionID.flatMap { savedMac($0) }
+        let expectedName = session?.bonjourName ?? hostName
+        for listing in nearbyResults {
+            let r = listing.result
+            let name = Self.serviceName(of: r)
+            guard case .service(let sName, let sType, let sDomain, _) = r.endpoint else { continue }
+            let policyIfs = r.interfaces.map(Self.policyInterface)
+            guard let p2pName = DiscoveryPolicy.peerToPeerInterface(in: policyIfs),
+                  let p2pInterface = r.interfaces.first(where: { $0.name == p2pName }) else { continue }
+            let key = DiscoveryPolicy.RowRecordKey(browser: listing.browser, name: name, domain: sDomain)
+            let record = rowRecordMemory[key] ?? Self.record(of: r)
+            let taggedID = SavedMacs.recognize(tag: record?.tag, in: savedMacs)
+            let carriesTag = !(record?.tag ?? "").isEmpty
+            let door = record?.door ?? .plain
+            let endpoint = NWEndpoint.service(name: sName, type: sType, domain: sDomain, interface: p2pInterface)
+
+            if isRemote {
+                guard let id = sessionID, let saved, taggedID == id,
+                      let trust = DiscoveryPolicy.moveHomeTrust(door: door, revoked: saved.revoked == true,
+                                                              newKey: saved.newKey == true, savedPin: saved.fingerprintData) else { continue }
+                return (endpoint, p2pName, name, trust)
+            }
+
+            let matches = DiscoveryPolicy.reconnectMatches(savedID: sessionID, bonjourName: expectedName,
+                                                         rowMacID: taggedID, rowName: name, rowCarriesTag: carriesTag)
+            guard matches else { continue }
+            let homeTrust = session?.home ?? .plain
+            if homeTrust.tls && door == .plain { continue }
+            if !homeTrust.tls && door != .plain { continue }
+            return (endpoint, p2pName, name, homeTrust)
+        }
+        return nil
+    }
+
+    private func internetSwitchTarget() -> (macID: String, pin: Data, candidates: [RemoteDialPolicy.Candidate])? {
+        guard remoteRoute == nil, macInfoSaved, macInfo?.remoteAccess == true,
+              let id = session?.macID, let saved = savedMac(id), let pin = saved.fingerprintData,
+              saved.revoked != true, saved.newKey != true else { return nil }
+        let ordered = RemoteDialPolicy.order(saved.allAddresses, remotePort: saved.remotePort, lastWorked: saved.lastWorked,
+                                             localIPv4: Self.localIPv4Networks())
+        let remoteOnly = RemoteDialPolicy.remoteOnly(ordered)
+        guard !remoteOnly.isEmpty else { return nil }
+        return (id, pin, remoteOnly)
+    }
+
+    private func switchToDirect() {
+        guard connected, !connectedDirectly, moving == nil, let target = directSwitchTarget() else { return }
+        routeRemoteDial?.cancel()
+        routeRemoteDial = nil
+        switchingRoute = .direct
+        routeSwitchError = nil
+        status = "Switching to Direct Wireless…"
+        if session?.route.isRemote == true {
+            homeMoveName = target.name
+            homeMoveTrust = target.trust
+            homeMoveRow = HomeRow(id: "direct:\(target.name)", tagNamed: true)
+            homeInfo.moveStarted()
+            homeMoveViewport = lastViewport.map { v -> Viewport in
+                var home = v
+                home.fps = StreamClient.wantedFPS(remote: false)
+                return home
+            }
+        }
+        #if DEBUG
+        print("discovery: moving the session to Direct Wireless on \(target.via)")
+        #endif
+        startMove(to: target.endpoint, kind: .toDirect, fallback: nil)
+    }
+
+    private func switchToInternet() {
+        guard connected, remoteRoute == nil, moving == nil,
+              let target = internetSwitchTarget(),
+              let identity = DeviceIdentity.existing() else {
+            switchingRoute = nil
+            routeSwitchError = "Internet isn\u{2019}t available for \(hostName) with the current pairing."
+            return
+        }
+        routeRemoteDial?.cancel()
+        routeRemoteDial = nil
+        switchingRoute = .internet
+        routeSwitchError = nil
+        status = "Switching to Internet…"
+        let connector = RemoteConnector(candidates: target.candidates, mode: .session(pin: target.pin),
+                                        identity: identity, queue: queue)
+        routeRemoteDial = connector
+        connector.onWinner = { [weak self, weak connector] winner in
+            DispatchQueue.main.async {
+                guard let self, let connector, self.routeRemoteDial === connector else {
+                    winner.connection.cancel()
+                    return
+                }
+                self.routeRemoteDial = nil
+                guard self.connected, self.remoteRoute == nil, self.moving == nil,
+                      winner.fingerprint == target.pin else {
+                    winner.connection.cancel()
+                    return
+                }
+                let c0 = winner.candidate
+                let service = c0.kind == MacAddress.vpn && !c0.via.isEmpty && !c0.via.hasPrefix("VPN (") ? c0.via : nil
+                let rRoute: RemoteRoute = Self.testRoute ?? (winner.usedTunnel ? .vpn(service) : (c0.kind == MacAddress.internet ? .internet : .address))
+                self.remoteMoveRoute = rRoute
+                self.remoteMoveCandidate = c0
+                let viewport = self.lastViewport.map { v -> Viewport in
+                    var away = v
+                    away.fps = StreamClient.wantedFPS(remote: true)
+                    return away
+                }
+                self.remoteMoveViewport = viewport
+                let c = winner.connection
+                self.moving = Move(connection: c, kind: .toRemote)
+                self.sendHello(on: c)
+                if let viewport {
+                    let msg = StreamMessage(kind: .viewport, timestamp: Date().timeIntervalSince1970, isKeyframe: false,
+                                            payload: Wire.encode(viewport)).serialized()
+                    c.send(content: msg, completion: .contentProcessed { _ in })
+                }
+                c.stateUpdateHandler = { [weak self] state in
+                    guard let self else { return }
+                    switch state {
+                    case .ready:
+                        self.sessionReadyAgain(c)
+                    case .waiting:
+                        self.sessionWaiting(c)
+                    case .failed(let e):
+                        c.cancel()
+                        self.connectionLost(c, error: e)
+                        DispatchQueue.main.async { self.moveEnded(c) }
+                    case .cancelled:
+                        self.connectionLost(c)
+                        DispatchQueue.main.async { self.moveEnded(c) }
+                    default:
+                        break
+                    }
+                }
+                self.followRoute(of: c)
+                self.queue.async { self.probeMove(c) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    guard let self, self.moving?.connection === c else { return }
+                    self.moveEnded(c)
+                    c.cancel()
+                }
+            }
+        }
+        connector.onFailed = { [weak self, weak connector] _ in
+            DispatchQueue.main.async {
+                guard let self, let connector, self.routeRemoteDial === connector else { return }
+                self.routeRemoteDial = nil
+                self.switchingRoute = nil
+                if self.connected { self.status = "Connected to \(self.hostName)" }
+                self.routeSwitchError = "Couldn\u{2019}t reach \(self.hostName) over the internet."
+            }
+        }
+        connector.start()
     }
 
     /// The move home's kind 18 speaks for the saved Mac this session is with: its signature checks, the
@@ -2539,7 +2837,8 @@ final class StreamClient: ObservableObject {
         // Mac keeps a rate per connection). It is the new connection's first viewport, which the Mac
         // waits for to take the home quality and this device's full rate in one restart. Built here,
         // on the main thread (UIScreen, `lastViewport`).
-        let homeViewport: Data? = kind == .fromRemote
+        let untilMacInfo = kind == .fromRemote || (kind == .toDirect && session?.route.isRemote == true)
+        let homeViewport: Data? = untilMacInfo
             ? homeMoveViewport.map { StreamMessage(kind: .viewport, timestamp: Date().timeIntervalSince1970, isKeyframe: false,
                                                    payload: Wire.encode($0)).serialized() }
             : nil
@@ -2553,7 +2852,7 @@ final class StreamClient: ObservableObject {
                 guard !wasReady else { self.sessionReadyAgain(c); return }   // as in `connect`
                 wasReady = true
                 if let homeViewport { c.send(content: homeViewport, completion: .contentProcessed { _ in }) }
-                self.probeMove(c, untilMacInfo: kind == .fromRemote)
+                self.probeMove(c, untilMacInfo: untilMacInfo)
             case .waiting(let e):
                 self.sessionWaiting(c)
                 if let fallback {
@@ -2610,6 +2909,7 @@ final class StreamClient: ObservableObject {
         case .fromDirect: print("discovery: the wired move \(why); moving unconstrained")
         case .toCable: print("path: the dial on the cable \(why); dialing the row as listed")
         case .toWifi: print("path: the dial on Wi\u{2011}Fi \(why); dialing the row as listed")
+        case .toDirect, .toRemote: break
         }
         #endif
         startMove(to: fallback, kind: move.kind, fallback: nil)   // `moving` from here: `c`'s moveEnded does nothing
@@ -2717,14 +3017,16 @@ final class StreamClient: ObservableObject {
         guard let move = moving, move.connection === c else { c.cancel(); return }   // given up meanwhile (its 5 s, a new session)
         // Failed since its list came: its handler's `moveEnded` follows, so `moving` is left for it.
         guard c.state == .ready else { c.cancel(); return }
-        if move.kind == .fromRemote {
+        if move.kind == .fromRemote || (move.kind == .toDirect && session?.route.isRemote == true) {
             // The same launch of DuoDeck, and a kind 18 the saved Mac signed at least as recently as this
             // session's own when the move began. The handshake, pinned to the saved Mac's key, has
             // proved the Mac already (pairing at home: the home door speaks TLS, and nothing of this
             // device reaches another key); this says it a second time, for a millisecond: a TXT tag
             // and a kind 18 captured before this session are not enough either way.
             let why: String?
-            if !DiscoveryPolicy.sameHost(sessionHost, host) {
+            if move.kind == .toDirect && !Self.runsPeerToPeer(c.currentPath) {
+                why = "the connection did not run over peer-to-peer Wi-Fi"
+            } else if !DiscoveryPolicy.sameHost(sessionHost, host) {
                 why = "\(hostName) on the network is another launch of DuoDeck, or another Mac"
             } else if !homeInfoChecks(macInfo) {
                 why = "the home door's kind 18 is not this Mac's, or older than this session's"
@@ -2736,6 +3038,11 @@ final class StreamClient: ObservableObject {
                 return
             }
             finishMove(c, kind: move.kind, kept: kept)
+            return
+        }
+        if move.kind == .toDirect && !Self.runsPeerToPeer(c.currentPath) {
+            print("discovery: move to Direct Wireless refused: connection did not run over peer-to-peer Wi-Fi")
+            c.cancel()
             return
         }
         guard DiscoveryPolicy.sameHost(sessionHost, host) else {
@@ -2786,6 +3093,10 @@ final class StreamClient: ObservableObject {
             refusedCable = upListing
         case .toWifi:
             print("path: move refused: \(hostName) on Wi\u{2011}Fi said goodbye (\(reason))")
+        case .toDirect:
+            print("discovery: move to Direct Wireless refused: \(hostName) said goodbye (\(reason))")
+        case .toRemote:
+            print("remote: move to Internet refused: \(hostName) said goodbye (\(reason))")
         }
     }
 
@@ -2806,8 +3117,11 @@ final class StreamClient: ObservableObject {
         // The session this move was for must still run: over AWDL for a move from AWDL (a direct
         // session that ended meanwhile reconnects by itself, to the network row), not over it for
         // `followBestPath`'s, and through the remote door for the move home.
-        guard connected, let old = connection, connectedDirectly == (kind == .fromDirect),
-              kind != .fromRemote || session?.route.isRemote == true else { c.cancel(); return }
+        guard connected, let old = connection,
+              (kind != .fromDirect || connectedDirectly),
+              (kind != .fromRemote || session?.route.isRemote == true),
+              (kind != .toDirect || !connectedDirectly),
+              (kind != .toRemote || session?.route.isRemote == false) else { c.cancel(); return }
         // From here `c` is the session's: the old connection's pings and one-second windows stop at
         // their next turn, since each checks that it is still `connection`, and its read loop goes on
         // only until the fence's pong (`deliver`), or stops at once without a fence.
@@ -2837,7 +3151,8 @@ final class StreamClient: ObservableObject {
             #endif
         }
         if kind == .toCable, !reconnected { failedUps = nil }   // a move up that completed: the back-off starts again
-        if kind == .fromRemote {
+        let wasRemote = session?.route.isRemote == true
+        if kind == .fromRemote || (kind == .toDirect && wasRemote) {
             // Home: the session is a network one from here, its route line gone and its readout's
             // word read from the new connection (below). Its liveness and pings are the home rule's
             // (`startMeasuring(remote: false)`). Its connections from now on, a move to the cable or
@@ -2861,12 +3176,26 @@ final class StreamClient: ObservableObject {
             homeMoveTrust = nil
             homeMoveRow = nil
         }
-        connectedDirectly = false
-        session?.route = .network
+        if kind == .toRemote {
+            connectedDirectly = false
+            let r = remoteMoveRoute ?? .internet
+            session?.route = .remote(r)
+            session?.candidate = remoteMoveCandidate
+            remoteRoute = r
+            sound.setAway(true)
+            route = nil
+            remoteMoveRoute = nil
+            remoteMoveCandidate = nil
+        } else {
+            connectedDirectly = kind == .toDirect
+            session?.route = kind == .toDirect ? .direct : .network
+            setRoute(from: c.currentPath, fresh: true)   // the new connection's, which carries the session now
+        }
         sessionDead = false
         pathSignals = PathSignals()
         lastPongAt = ProcessInfo.processInfo.systemUptime
-        setRoute(from: c.currentPath, fresh: true)   // the new connection's, which carries the session now
+        switchingRoute = nil
+        routeSwitchError = nil
         status = "Connected to \(hostName)"
         soundAcrossMove = macHasSound
         settings.reset()
@@ -2884,10 +3213,13 @@ final class StreamClient: ObservableObject {
         case .fromDirect: print("discovery: the session moved to the network")
         case .toCable: print(reconnected ? "path: the session carried on over a new connection (the cable's dial)" : "path: the session moved to the cable")
         case .toWifi: print("path: the session moved to Wi\u{2011}Fi")
+        case .toDirect: print("discovery: the session moved to Direct Wireless")
+        case .toRemote: print("remote: the session moved to Internet")
         }
         #endif
+        let isRemoteMove = kind == .toRemote
         queue.async {
-            self.startMeasuring(c, remote: false)
+            self.startMeasuring(c, remote: isRemoteMove)
             for m in kept { self.handle(m.header, m.payload) }
             self.startReading(c)
         }
@@ -2897,8 +3229,10 @@ final class StreamClient: ObservableObject {
         // home, the home viewport it already sent at `.ready` (the away one's 60 fps would take the
         // new connection's rate down, and StreamScreen's re-send on `remoteRoute` up again: two more
         // restarts); through `sendViewport` it becomes `lastViewport`, and the Mac finds it unchanged.
-        if let v = kind == .fromRemote ? (homeMoveViewport ?? lastViewport) : lastViewport { sendViewport(v) }
-        if kind == .fromRemote { homeMoveViewport = nil }
+        if let v = (kind == .fromRemote || (kind == .toDirect && wasRemote)) ? (homeMoveViewport ?? lastViewport)
+                 : kind == .toRemote ? (remoteMoveViewport ?? lastViewport) : lastViewport { sendViewport(v) }
+        if kind == .fromRemote || kind == .toDirect { homeMoveViewport = nil }
+        if kind == .toRemote { remoteMoveViewport = nil }
         // The Mac sends its menus only to a connection that asked, and answers a request on the
         // connection it came on, which the session no longer reads: the menus waiting settle, and
         // the new connection asks for the top level (the same Mac: its menus stay meanwhile).
@@ -2971,12 +3305,36 @@ final class StreamClient: ObservableObject {
             homeMoveTrust = nil
             homeMoveRow = nil
             homeInfo.moveEnded()
+            if switchingRoute == .local || switchingRoute == .automatic {
+                switchingRoute = nil
+                routeSwitchError = "Couldn\u{2019}t switch to Local Wi\u{2011}Fi or Wired."
+            }
             moveHomeIfListed()
         case .fromDirect:
             #if DEBUG
             print("discovery: the move did not complete; the session stays direct")
             #endif
+            if switchingRoute == .local || switchingRoute == .automatic {
+                switchingRoute = nil
+                routeSwitchError = "Couldn\u{2019}t switch to Local Wi\u{2011}Fi or Wired."
+            }
             moveToNetworkIfListed()
+        case .toDirect:
+            if session?.route.isRemote == true {
+                homeMoveViewport = nil
+                homeMoveTrust = nil
+                homeMoveRow = nil
+                homeInfo.moveEnded()
+            }
+            switchingRoute = nil
+            routeSwitchError = "Couldn\u{2019}t switch to Direct Wireless."
+            updateDiscovery()
+        case .toRemote:
+            remoteMoveRoute = nil
+            remoteMoveCandidate = nil
+            remoteMoveViewport = nil
+            switchingRoute = nil
+            routeSwitchError = "Couldn\u{2019}t switch to Internet."
         case .toCable:
             if let listing = upListing {
                 failedUps = (listing, failedUps.map { $0.listing == listing ? $0.count + 1 : 1 } ?? 1)
@@ -3000,6 +3358,12 @@ final class StreamClient: ObservableObject {
     private func abandonMove() {
         moveCheck?.cancel()
         moveCheck = nil
+        routeRemoteDial?.cancel()
+        routeRemoteDial = nil
+        remoteMoveRoute = nil
+        remoteMoveCandidate = nil
+        remoteMoveViewport = nil
+        switchingRoute = nil
         if let move = moving {
             moving = nil
             move.connection.cancel()
@@ -3021,6 +3385,7 @@ final class StreamClient: ObservableObject {
     private func followBestPath() {
         pathCheck?.cancel()
         pathCheck = nil
+        guard routePreference == .automatic || routePreference == .local else { return }
         guard connected, connection != nil, sessionListed else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let input = pathInput(now: now)
@@ -3806,6 +4171,10 @@ final class StreamClient: ObservableObject {
         hostGestures = nil
         hostKeyRepeat = nil
         remoteRoute = nil
+        routePreference = .automatic
+        switchingRoute = nil
+        routeSwitchError = nil
+        probingNearbyForPicker = false
         macInfo = nil
         macInfoSaved = false
         macInfoVerified = nil

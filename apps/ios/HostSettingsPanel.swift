@@ -192,6 +192,7 @@ struct ConnectionView: View {
     var body: some View {
         List {
             macSection
+            routeChoiceSection
             Section {
                 let stream = client.settings.host?.stream
                 LabeledContent("Picture", value: stream.map { "\($0.width) × \($0.height) · \($0.fps) fps" } ?? "–")
@@ -221,6 +222,65 @@ struct ConnectionView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { client.setProbingNearbyForPicker(true) }
+        .onDisappear { client.setProbingNearbyForPicker(false) }
+    }
+
+    @ViewBuilder private var routeChoiceSection: some View {
+        let options: [(pref: DiscoveryPolicy.RoutePreference, title: String, detail: String?)] = [
+            (.automatic, "Automatic", nil),
+            (.direct, "Direct Wireless", "AWDL peer\u{2011}to\u{2011}peer, like AirDrop"),
+            (.local, "Local Wi\u{2011}Fi or Wired", nil),
+            (.internet, "Internet", nil)
+        ].filter { item in
+            switch item.pref {
+            case .automatic: return true
+            case .direct: return client.canUseDirectRoute || client.routePreference == .direct
+            case .local: return client.canUseLocalRoute || client.routePreference == .local
+            case .internet: return client.canUseInternetRoute || client.routePreference == .internet
+            }
+        }
+        if options.count > 1 || client.routePreference != .automatic || client.routeSwitchError != nil {
+            Section {
+                ForEach(options, id: \.pref) { option in
+                    Button {
+                        client.selectRoutePreference(option.pref)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.title)
+                                    .foregroundStyle(.primary)
+                                if let detail = option.detail {
+                                    Text(detail)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if client.switchingRoute == option.pref {
+                                ProgressView()
+                            } else if client.routePreference == option.pref {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(.tint)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(client.switchingRoute != nil && client.switchingRoute != option.pref)
+                }
+            } header: {
+                Text("Use Connection")
+            } footer: {
+                if let err = client.routeSwitchError {
+                    Text(err)
+                } else if client.routePreference == .automatic {
+                    Text("Automatically picks wired, Wi\u{2011}Fi, Direct Wireless, or Internet as available.")
+                } else {
+                    Text("Keeps your chosen connection without switching automatically.")
+                }
+            }
+        }
     }
 
     /// ‹Mac›: Connection, then Paired and Away from Home, or Pair This iPhone… (DiscoveryPolicy.awayFromHome).

@@ -1284,5 +1284,35 @@ homePolicy()
 // A row keeps its TXT record while its name stays listed (the cable pulled, 2026-10-27), in records.swift.
 rowRecordsPolicy()
 
+// Manual connection choice: mixed AWDL + infrastructure discovery, probing while connected, and
+// preserving explicit preferences against automatic moves.
+check("connected with wantNearby false: never browses nearby",
+      !P.decide(P.Input(now: 10, connected: true, onNetwork: [], remembered: ["MacBook Pro"],
+                        searchingSince: 0, askedNearby: false, nearbyRunning: false, listed: 1,
+                        localNetworkDenied: false, wantNearby: false)).browseNearby)
+check("connected with wantNearby true: browses nearby for AWDL proof",
+      P.decide(P.Input(now: 10, connected: true, onNetwork: ["MacBook Pro"], remembered: [],
+                       searchingSince: 0, askedNearby: false, nearbyRunning: false, listed: 1,
+                       localNetworkDenied: false, wantNearby: true)).browseNearby)
+check("connected with wantNearby true and localNetworkDenied: never browses nearby",
+      !P.decide(P.Input(now: 10, connected: true, onNetwork: [], remembered: [],
+                        searchingSince: 0, askedNearby: false, nearbyRunning: false, listed: 0,
+                        localNetworkDenied: true, wantNearby: true)).browseNearby)
+check("peerToPeerInterface: extracts awdl0 from mixed [en0, awdl0]",
+      P.peerToPeerInterface(in: ifs([en0, awdl0])) == "awdl0")
+check("peerToPeerInterface: extracts llw0 from mixed [en2, llw0, en0]",
+      P.peerToPeerInterface(in: ifs([en2, llw0, en0])) == "llw0")
+check("peerToPeerInterface: nil when only infrastructure or empty",
+      P.peerToPeerInterface(in: ifs([en0, en2])) == nil && P.peerToPeerInterface(in: []) == nil)
+check("explicit route preferences block automatic moves away from direct/internet",
+      P.shouldAutoMoveToNetwork(preference: .automatic)
+      && P.shouldAutoMoveToNetwork(preference: .local)
+      && !P.shouldAutoMoveToNetwork(preference: .direct)
+      && !P.shouldAutoMoveToNetwork(preference: .internet)
+      && P.shouldAutoMoveHome(preference: .automatic)
+      && P.shouldAutoMoveHome(preference: .local)
+      && !P.shouldAutoMoveHome(preference: .direct)
+      && !P.shouldAutoMoveHome(preference: .internet))
+
 print(fails == 0 ? "ALL PASS (\(passes))" : "\(fails) FAIL, \(passes) pass")
 if fails > 0 { exit(1) }

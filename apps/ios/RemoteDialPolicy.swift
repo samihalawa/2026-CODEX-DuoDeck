@@ -84,6 +84,12 @@ enum RemoteDialPolicy {
         return ordered.filter { seen.insert($0.key.lowercased()).inserted }
     }
 
+    /// Filters ordered candidates to only those that traverse an internet or VPN route, excluding
+    /// plain LAN addresses so a manual Internet switch never falls back to local Wi-Fi or wired.
+    static func remoteOnly(_ candidates: [Candidate]) -> [Candidate] {
+        candidates.filter { $0.kind == MacAddress.internet || $0.kind == MacAddress.vpn || isVPNAddress($0.host) }
+    }
+
     /// Tailscale's shapes: 100.64/10, fd7a:115c:a1e0::/48, a .ts.net name. An address with one of
     /// them is a VPN address whatever kind it was saved with.
     static func isVPNAddress(_ host: String) -> Bool {

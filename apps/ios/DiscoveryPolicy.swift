@@ -82,6 +82,9 @@ enum DiscoveryPolicy {
         /// advice about the network would send the user to the wrong fix: the status line says what
         /// to do instead.
         var localNetworkDenied = false
+        /// An active session's Connection picker or an explicit Direct wireless preference wants
+        /// nearby peer-to-peer discovery even while connected.
+        var wantNearby = false
     }
 
     struct Output: Equatable {
@@ -93,7 +96,8 @@ enum DiscoveryPolicy {
     }
 
     static func decide(_ i: Input) -> Output {
-        if i.connected || i.localNetworkDenied { return Output(browseNearby: false, showHint: false, recheckAt: nil) }
+        if i.localNetworkDenied { return Output(browseNearby: false, showHint: false, recheckAt: nil) }
+        if i.connected { return Output(browseNearby: i.wantNearby, showHint: false, recheckAt: nil) }
         let due = i.searchingSince + networkFirst
         let missing = !i.remembered.subtracting(i.onNetwork).isEmpty
         // Sticky once started: rows found nearby must not vanish because another Mac turned up.
@@ -104,9 +108,33 @@ enum DiscoveryPolicy {
                       recheckAt: i.now < due ? due : nil)
     }
 
+    /// Manual connection choice for an active session.
+    enum RoutePreference: String, CaseIterable, Equatable, Hashable {
+        case automatic
+        case direct
+        case local
+        case internet
+    }
+
+    /// Whether an active session on AWDL may automatically move to the network.
+    static func shouldAutoMoveToNetwork(preference: RoutePreference) -> Bool {
+        preference == .automatic || preference == .local
+    }
+
+    /// Whether an active remote session may automatically move home to the local network.
+    static func shouldAutoMoveHome(preference: RoutePreference) -> Bool {
+        preference == .automatic || preference == .local
+    }
+
     /// awdl0 and llw0 report the interface type .wifi like en0; only the name tells them apart.
     static func isPeerToPeer(_ interfaceName: String) -> Bool {
         interfaceName.hasPrefix("awdl") || interfaceName.hasPrefix("llw")
+    }
+
+    /// The first peer-to-peer Wi-Fi interface (`awdl*`, `llw*`) a nearby result was seen on, even
+    /// when the same result also lists infrastructure interfaces (`en0`, `en2`).
+    static func peerToPeerInterface(in interfaces: [Interface]) -> String? {
+        interfaces.first { isPeerToPeer($0.name) }?.name
     }
 
     /// The connect screen's rows, in order: every network name (reached over the network even when
