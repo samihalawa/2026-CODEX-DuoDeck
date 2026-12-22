@@ -2,8 +2,11 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import net from "node:net";
+import http from "node:http";
 
 let child;
+let authFixture;
+const oauthFixtureToken = "fixture-oauth-bearer-for-discovery";
 let origin;
 const limit = 15_000;
 async function unusedPort() {
@@ -14,9 +17,18 @@ async function unusedPort() {
   });
 }
 before(async()=>{
+  authFixture = http.createServer((req, res) => {
+    if (req.url !== "/api/auth/oauth2/userinfo" || req.headers.authorization !== "Bearer " + oauthFixtureToken) {
+      res.writeHead(401).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ sub: "oauth-discovery-account" }));
+  });
+  await new Promise(resolve => authFixture.listen(0, "127.0.0.1", resolve));
   const port=await unusedPort();
   origin="http://127.0.0.1:"+port;
-  child=spawn(process.execPath,["server.mjs"],{cwd: new URL("..",import.meta.url),env:{...process.env,PORT:String(port),HOST:"127.0.0.1",SOURCE_COMMIT:"web-cache-test"},stdio:"ignore"});
+  child=spawn(process.execPath,["server.mjs"],{cwd: new URL("..",import.meta.url),env:{...process.env,PORT:String(port),HOST:"127.0.0.1",SOURCE_COMMIT:"web-cache-test",MEGAWEBS_AUTH_BASE_URL:"http://127.0.0.1:"+authFixture.address().port},stdio:"ignore"});
   let ready=false;
   for(let i=0;i<100;i++){
     if(child.exitCode!==null)break;
@@ -25,7 +37,7 @@ before(async()=>{
   }
   assert.ok(ready,"DuoDeck web server must start and pass health check within 10 seconds");
 },{timeout:limit});
-after(()=>child?.kill("SIGTERM"));
+after(()=>{ child?.kill("SIGTERM"); authFixture?.close(); });
 
 test("health supplies actual product identity and no secrets",async()=>{
   const response=await fetch(origin+"/api/health");
@@ -235,11 +247,48 @@ test("manifest and MCP discovery endpoints return valid JSON",async()=>{
   assert.equal(prm.status,200);
   const p=await prm.json();
   assert.equal(p.resource,"https://duodeck.megawebs.com/mcp");
-  assert.deepEqual(p.authorization_servers,["https://auth.megawebs.com/api/auth"]);
+  assert.deepEqual(p.authorization_servers,["http://127.0.0.1:"+authFixture.address().port+"/api/auth"]);
   assert.deepEqual(p.scopes_supported,["openid","profile","email","offline_access"]);
   const unauth=await fetch(origin+"/mcp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"ping"})});
   assert.equal(unauth.status,401);
   assert.match(unauth.headers.get("www-authenticate")||"",/oauth-protected-resource/);
+});
+
+test("OAuth clients receive relay discovery even with their Mac online", async () => {
+  const { WebSocket } = await import("ws");
+  const { createHash } = await import("node:crypto");
+  const ws = new WebSocket(origin.replace("http:", "ws:") + "/relay/host");
+  await new Promise((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+  let forwarded = 0;
+  ws.on("message", raw => {
+    const rpc = JSON.parse(raw);
+    forwarded += 1;
+    ws.send(JSON.stringify({ type: "rpc-result", id: rpc.id,
+      body: { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Unauthorized" } } }));
+  });
+  ws.send(JSON.stringify({
+    type: "hello", hostId: "oauth-discovery-fixture", oauthToken: oauthFixtureToken,
+    tokenHash: createHash("sha256").update("oauth-discovery-mac-token").digest("hex"),
+  }));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const call = (id, method, params = {}) => fetch(origin + "/mcp", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + oauthFixtureToken },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  try {
+    const opened = await (await call(1, "tools/call", { name: "open_desktop" })).json();
+    assert.equal(opened.result.content[0].text, "Desktop view opened.");
+    const init = await (await call("oauth-init", "initialize", { protocolVersion: "2025-11-25" })).json();
+    assert.equal(init.id, "oauth-init");
+    assert.equal(init.result.protocolVersion, "2025-11-25");
+    assert.deepEqual(init.result.capabilities.resources, {});
+    assert.equal((await call(undefined, "notifications/initialized")).status, 202);
+    const tools = await (await call(2, "tools/list")).json();
+    assert.ok(tools.result.tools.some(tool => tool.name === "open_desktop"));
+    assert.equal(forwarded, 0);
+  } finally {
+    ws.close();
+  }
 });
 
 test("desktop_stream issues short-lived lease and streams continuous MJPEG frames with cancellation",async()=>{

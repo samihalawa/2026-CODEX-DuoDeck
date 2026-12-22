@@ -468,10 +468,11 @@ async function handleMcpRequest(req, res, pathname) {
     }
   }
 
+  // The relay has already authenticated the OAuth client. Discovery describes
+  // this HTTP endpoint and must not depend on the host accepting a desktop call.
+  if (oauthUser && handleStaticOAuthDiscovery(body, res)) return;
+
   if (!ws || ws.readyState !== 1) {
-    if (oauthUser && handleStaticOAuthDiscovery(body, res)) {
-      return;
-    }
     const msg = oauthUser
       ? `No Mac host is currently linked to ${oauthUser.email || "your Megawebs account"}. Open DuoDeck Host > Assistant > Remote Control (MCP) to connect your Mac.`
       : "Your Mac is offline or DuoDeck Host is not running";
