@@ -156,7 +156,8 @@ function oauthWwwAuthenticate(error = "invalid_token", description = "Sign in wi
 }
 
 const STATIC_MCP_INSTRUCTIONS = "Start with a screenshot if you need the current Mac view. Batch actions already decided in perform_steps. Its final image is the next view: read it directly and do not call screenshot, ask, or locate again for the same frame. Break a batch only when its next action depends on a new view. Tool receipts do not need a separate confirmation or chat update. Use open_desktop for a live preview in MCP Apps clients.";
-const DESKTOP_UI = "ui://duodeck/desktop.html";
+const LEGACY_DESKTOP_UI = "ui://duodeck/desktop.html";
+const DESKTOP_UI = "ui://duodeck/desktop-v2.html";
 const DESKTOP_MIME = "text/html;profile=mcp-app";
 const DESKTOP_RESOURCE = { uri: DESKTOP_UI, name: "DuoDeck Desktop", mimeType: DESKTOP_MIME };
 const bundleOption = { type: "string", enum: ["", "com.google.antigravity", "com.apple.Safari", "com.google.Chrome", "com.openai.codex", "com.anthropic.claudefordesktop", "com.agentsai.duodeck.host"] };
@@ -460,12 +461,13 @@ async function handleMcpRequest(req, res, pathname) {
       return;
     }
     if (body?.method === "resources/read") {
-      if (body.params?.uri !== DESKTOP_UI) {
+      const uri = body.params?.uri;
+      if (uri !== DESKTOP_UI && uri !== LEGACY_DESKTOP_UI) {
         sendJson(res, 200, { jsonrpc: "2.0", id, error: { code: -32002, message: "Resource not found." } });
         return;
       }
       const html = await readFile(join(root, "desktop-view.html"), "utf8");
-      complete({ contents: [{ ...DESKTOP_RESOURCE, text: html,
+      complete({ contents: [{ ...DESKTOP_RESOURCE, uri, text: html,
         _meta: { ui: { csp: { resourceDomains: [PUBLIC_ORIGIN], connectDomains: [PUBLIC_ORIGIN] } } } }] });
       return;
     }

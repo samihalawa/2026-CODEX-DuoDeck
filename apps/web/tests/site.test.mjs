@@ -127,6 +127,9 @@ test("MCP relay returns offline error, 405 on GET, 200 on DELETE, and round-trip
   assert.match(resource.contents[0].text, /ui\/initialize/);
   assert.match(resource.contents[0].text, /desktop_frame/);
   assert.match(resource.contents[0].text, /desktop_stream/);
+  assert.match(resource.contents[0].text, /startInitialPlayback/);
+  const legacyViewer = await rpc("resources/read", { uri: "ui://duodeck/desktop.html" });
+  assert.equal(legacyViewer.contents[0].uri, "ui://duodeck/desktop.html");
   assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains, ["https://duodeck.megawebs.com"]);
   assert.deepEqual(resource.contents[0]._meta.ui.csp.resourceDomains, ["https://duodeck.megawebs.com"]);
   assert.equal((await rpc("tools/call", { name: "desktop_frame" })).content[0].mimeType, "image/jpeg");
