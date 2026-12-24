@@ -144,6 +144,8 @@ package enum ModelClient {
 
         let apiKey: String?
         switch selection.source {
+        case .megawebsAI:
+            apiKey = AgentKeychain.load(.customKey) ?? AgentKeychain.load(.openRouterKey)
         case .openrouter:
             apiKey = AgentKeychain.load(.openRouterKey)
             guard let apiKey, !apiKey.isEmpty else {

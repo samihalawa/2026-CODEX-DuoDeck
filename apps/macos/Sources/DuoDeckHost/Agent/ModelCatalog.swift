@@ -9,6 +9,7 @@ package enum AgentModelSourceID: String, CaseIterable, Identifiable, Codable, Se
     case ollama = "ollama"
     case lmstudio = "lmstudio"
     case custom = "openai_compatible"
+    case megawebsAI = "megawebs_ai"
     case openrouter = "openrouter"
     case antigravity = "antigravity"
 
@@ -21,6 +22,7 @@ package enum AgentModelSourceID: String, CaseIterable, Identifiable, Codable, Se
         case .ollama: return "Ollama (Local)"
         case .lmstudio: return "LM Studio (Local)"
         case .custom: return "Custom OpenAI-Compatible"
+        case .megawebsAI: return "Megawebs AI"
         case .openrouter: return "OpenRouter"
         case .antigravity: return "Antigravity (slower)"
         }
@@ -29,7 +31,7 @@ package enum AgentModelSourceID: String, CaseIterable, Identifiable, Codable, Se
     package var isLocal: Bool {
         switch self {
         case .gemmaLocal, .museLocal, .ollama, .lmstudio: return true
-        case .custom, .openrouter, .antigravity: return false
+        case .custom, .megawebsAI, .openrouter, .antigravity: return false
         }
     }
 
@@ -39,6 +41,7 @@ package enum AgentModelSourceID: String, CaseIterable, Identifiable, Codable, Se
         case .museLocal: return "http://127.0.0.1:8000/v1"
         case .ollama: return "http://127.0.0.1:11434/v1"
         case .lmstudio: return "http://127.0.0.1:1234/v1"
+        case .megawebsAI: return "https://ai.megawebs.com/v1"
         case .openrouter: return "https://openrouter.ai/api/v1"
         case .custom, .antigravity: return ""
         }
