@@ -167,7 +167,10 @@ const DESKTOP_TOOLS = [
     outputSchema: { type: "object", properties: { macOnline: { type: "boolean" } }, required: ["macOnline"] },
     annotations: { readOnlyHint: true },
     _meta: { ui: { resourceUri: DESKTOP_UI }, "openai/outputTemplate": DESKTOP_UI, "com.google.antigravity/ui": {
-      entrypoints: [{ type: "aux_pane", title: "DuoDeck Desktop" }],
+      entrypoints: [
+        { type: "aux_pane", title: "DuoDeck Desktop" },
+        { type: "global", title: "DuoDeck Desktop" },
+      ],
     } } },
   { name: "desktop_frame", description: "Refresh the desktop preview from the paired Mac.",
     outputSchema: { type: "object", properties: { pointer: { type: "object", properties: {
